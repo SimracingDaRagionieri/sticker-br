@@ -27,5 +27,20 @@ jobs:
             exit 0
           fi
           npm i -g vercel@latest >/dev/null
-          vercel link --yes --project sticker-br --token "$VERCEL_TOKEN"
+          # Il token puo' essere limitato al team: trova team e progetto con l'API,
+          # cosi' la CLI non deve leggere l'account.
+          API=https://api.vercel.com
+          AUTH="Authorization: Bearer $VERCEL_TOKEN"
+          PROJ=""
+          for T in "" $(curl -s -H "$AUTH" "$API/v2/teams" | jq -r '.teams[]?.id'); do
+            Q=""; [ -n "$T" ] && Q="?teamId=$T"
+            R=$(curl -s -H "$AUTH" "$API/v9/projects/sticker-br$Q")
+            if echo "$R" | jq -e '.id' >/dev/null 2>&1; then PROJ="$R"; break; fi
+          done
+          if [ -z "$PROJ" ]; then
+            echo "::error::Progetto Vercel 'sticker-br' non trovato con questo token (controlla lo scope del token)."
+            exit 1
+          fi
+          export VERCEL_PROJECT_ID=$(echo "$PROJ" | jq -r '.id')
+          export VERCEL_ORG_ID=$(echo "$PROJ" | jq -r '.accountId')
           vercel deploy --prod --yes --token "$VERCEL_TOKEN"
