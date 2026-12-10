@@ -5,6 +5,7 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 ## Stato di avanzamento (aggiornato al 10/12/2026)
 
 - PASSO 17 (App Android TWA) REALIZZATO, DA PROVARE SUL TELEFONO. Cartella `android/` + workflow `.github/workflows/android-apk.yml`; nessun file dell'app web toccato. Serve il repo `SimracingDaRagionieri.github.io` con `.well-known/assetlinks.json` per togliere la barra dell'indirizzo. Dettaglio nella sezione "Passo 17" in fondo.
+- 10/12 sera, CACHE_VERSION 'v24': Reposition sempre per prima negli elenchi delle azioni (richiesta di Manu "Reposition mettimelo come primo"). Dettaglio in fondo al Passo 16.
 - PASSO 16 (Richiesta di Manu del 10/12: nomi col colore del team negli sticker, bordo arancione su tutte le azioni) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v23'. Dettaglio nella sezione "Passo 16" in fondo. Test aggiornati: `tests/logsticker-test.mjs` (teamNameColors, applyNameColors), `tests/actions-test.mjs` (actionAccent), `tests/ui-logsticker-test.py` (opzione nel pannello Genera, pixel del colore del team negli sticker).
 - PASSO 15 (Segnalazioni di Manu del 24/11: nome miniatura sull'azione, Salva/Condividi singolo dalla coda) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v22'. Dettaglio nella sezione "Passo 15" in fondo. Test aggiornati: `tests/ui-logsticker-test.py` (azione PNG dal log composta, interruttore in Anteprima, pulsanti singoli della coda). Tutti i test verdi. Nessun altro passo previsto.
 - PASSO 14 (Colori dei team) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v21'. Dettaglio nella sezione "Passo 14". Test nuovi dentro `tests/logexport-test.mjs` (teamColors, contrasti, operatori colore nel PDF) e `tests/ui-rifiniture-test.py` (classi tm0/tm1, variabili --t0/--t1, scelta colori dal menu e dal form, colori uguali rifiutati, lista, PDF). Tutti i test verdi. Nessun altro passo previsto.
@@ -550,6 +551,9 @@ VERIFICA SUL TELEFONO (Passo 16):
 3. Menu ⋮ > "Genera sticker della partita…": la spunta "Nomi col colore del team" e' accesa; Genera, Apri la coda: i nomi delle miniature (e del bersaglio nei Risultati) hanno il colore del loro team, il nome dell'azione resta bianco.
 4. Cronologia > voce > "Crea sticker": interruttore "Nomi col colore del team"; spento torna come prima.
 5. Crea > Azioni > Charge (azione disegnata senza colore): bordo arancione come Reposition. Libreria > Azioni > ⋮ > "Modifica testo, colore, icona…": "Colore bordo" ha "Nessun bordo" per toglierlo.
+
+Aggiunta v24 (10/12/2026, Manu: "Reposition mettimelo come primo tra tutte le cose da fare"): `D.byActionOrder` = Reposition (nome, senza maiuscole) prima di tutto, poi per nome; usato da `listActions`/`listGlobalActions` (quindi scelta dell'azione nel Log dopo "Fine attivazione", Libreria) e dalla scheda Azioni di Crea. La ricerca resta ordinata per pertinenza. Test: `ui-azioni-test.py` controlla l'ordine.
+VERIFICA: Log > partita > attivazione: la prima azione sotto "Fine attivazione" e' Reposition; Crea > Azioni: Reposition e' la prima casella.
 
 
 ### Passo 17 – App Android (TWA) (FATTO, da provare sul telefono)

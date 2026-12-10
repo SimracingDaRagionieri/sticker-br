@@ -133,6 +133,10 @@ export const changeSettled = () => changeWrites;
 
 const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 export const byName = (a, b) => collator.compare(a.name, b.name);
+// Ordine delle azioni (10/12/2026, richiesta di Manu): Reposition sempre per prima, poi per nome.
+const FIRST_ACTIONS = ['reposition'];
+const firstRank = (a) => { const i = FIRST_ACTIONS.indexOf(String(a.name || '').trim().toLowerCase()); return i < 0 ? FIRST_ACTIONS.length : i; };
+export const byActionOrder = (a, b) => firstRank(a) - firstRank(b) || byName(a, b);
 
 function cleanName(name) {
   const n = String(name ?? '').trim();
@@ -681,7 +685,7 @@ function cleanColor(color) {
 // IndexedDB non indicizza `null`: le azioni "valide per tutti i giochi" (gameId null) non compaiono in
 // where('gameId').equals(...). Si leggono con un filtro sull'intera tabella (poche righe).
 export async function listGlobalActions() {
-  return (await db.actions.filter((a) => a.gameId == null).toArray()).sort(byName);
+  return (await db.actions.filter((a) => a.gameId == null).toArray()).sort(byActionOrder);
 }
 
 // Azioni di un gioco; con includeGlobal (predefinito) anche quelle valide per tutti i giochi.
@@ -690,7 +694,7 @@ export async function listActions(gameId, { includeGlobal = true } = {}) {
   if (gameId == null) return listGlobalActions();
   const own = await db.actions.where('gameId').equals(gameId).toArray();
   const rows = includeGlobal ? [...own, ...(await db.actions.filter((a) => a.gameId == null).toArray())] : own;
-  return rows.sort(byName);
+  return rows.sort(byActionOrder);
 }
 
 // mode: 'generated' (disegnata dal template Azione; image = icona facoltativa) oppure 'png'

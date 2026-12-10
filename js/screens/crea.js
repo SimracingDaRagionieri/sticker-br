@@ -364,7 +364,7 @@ async function preferitiTab(index) {
 }
 
 async function azioniTab(index) {
-  const actions = index.actions.filter((e) => ui.gameId == null || e.gameId == null || e.gameId === ui.gameId);
+  const actions = index.actions.filter((e) => ui.gameId == null || e.gameId == null || e.gameId === ui.gameId).sort(D.byActionOrder);
   if (!actions.length) {
     return { html: emptyHTML('Nessuna azione. Aggiungile dalla Libreria, dentro il gioco.'), wire() {} };
   }

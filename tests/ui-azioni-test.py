@@ -141,6 +141,8 @@ with sync_playwright() as pw:
     want = sorted(['Reposition', 'Dash', 'Fall Back', 'Charge', 'Shoot', 'Fight', 'Pick Up Marker', 'Place Marker'])
     check(info['names'] == want, f'8 azioni Kill Team: {info["names"]}')
     check(info['seeded'] == 1 and info['modes'] == ['generated'], 'settings.seededActions = 1, tutte generate')
+    order = js(page, "async (m) => (await m.listActions((await m.db.games.toArray()).find((g) => g.name === 'Kill Team').id)).map((a) => a.name)")
+    check(order[0] == 'Reposition' and order[1:] == sorted(order[1:]), f'Reposition sempre per prima, poi per nome: {order}')
     wh = js(page, "async (m) => (await m.db.games.toArray()).find((g) => g.name === 'Warhammer 40,000').id")
 
     print('2) Libreria: sezione Azioni e sezione "valide per tutti i giochi"')
