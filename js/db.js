@@ -1251,3 +1251,45 @@ export async function dismissIncapacitated(matchId, unitRef) {
 export async function endMatch(id, done = true) {
   await db.matches.update(id, done ? { status: 'done', endedAt: Date.now() } : { status: 'live', endedAt: null });
 }
+
+// ---------- import dalla KT Companion (Passo 18) ----------
+// plan = ktcimport.buildPlan(...); choice = { gameId, sides: [{ factionId|null, factionName, color }], units: { key: { unitId|null, name } } }.
+// Una transazione: partita in ricostruzione, rosa, voci (le chiavi del piano diventano id), poi ricalcolo.
+export async function importKtcMatch(plan, choice) {
+  const game = choice.gameId != null ? await db.games.get(choice.gameId) : null;
+  return db.transaction('rw', MATCH_TABLES(), async () => {
+    const sides = [0, 1].map((i) => {
+      const c = (choice.sides && choice.sides[i]) || {};
+      return { player: plan.sides[i].player, factionId: c.factionId ?? null, factionName: String(c.factionName || '').trim(), color: ML.teamColorKey(c.color) };
+    });
+    const matchId = await db.matches.add({
+      gameId: game ? game.id : null, gameName: game ? game.name : '', name: '', mission: plan.mission || '',
+      status: plan.done ? 'done' : 'live', mode: 'rebuild', startedAt: plan.startedAt || Date.now(), endedAt: plan.done ? (plan.endedAt || Date.now()) : null,
+      sides, notes: plan.notes || '', turnLabel: turnLabelOf(game), dismissed: [], source: { app: 'kill-team-companion', id: plan.sourceId }
+    });
+    const unitIds = new Map();
+    const names = [[], []];
+    for (const u of plan.units) {
+      const c = (choice.units && choice.units[u.key]) || {};
+      const name = ML.uniqueRosterName(names[u.side], String(c.name || u.nameEN || u.nameIT || 'Operativo').trim());
+      names[u.side].push(name);
+      unitIds.set(u.key, await db.matchUnits.add({ matchId, side: u.side, unitId: c.unitId ?? null, name, maxWounds: ML.parseWounds(u.maxWounds), note: '' }));
+    }
+    const evIds = new Map();
+    const ref = (k) => (k != null && unitIds.has(k) ? unitIds.get(k) : null);
+    let seq = 0;
+    for (const e of plan.events) {
+      const data = { ...(e.data || {}) };
+      if (e.sourceKey && evIds.has(e.sourceKey)) data.source = evIds.get(e.sourceKey);
+      const row = { matchId, seq: ++seq, turn: 0, side: e.side ?? null, type: e.type, unitRef: ref(e.unitKey), actionId: null, weaponId: null, targetRef: ref(e.targetKey), data, note: e.note || '', at: e.at ?? null };
+      evIds.set(e.key, await db.matchEvents.add(row));
+    }
+    await recalcMatch(matchId);
+    return matchId;
+  });
+}
+
+export async function findImportedMatch(sourceId) {
+  if (!sourceId) return null;
+  return (await db.matches.toArray()).find((m) => m.source && m.source.id === sourceId) || null;
+}

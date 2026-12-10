@@ -342,3 +342,4 @@ button.lg-ev.tm0, button.lg-ev.tm1 { border-left: 5px solid var(--team); }
 .lg-recent.tm0, .lg-recent.tm1 { border-left: 5px solid var(--team); }
 button.pick.tm0, button.pick.tm1 { border-left: 6px solid var(--team); }
 .lg-teams span { font-weight: 600; }
+.lg-import { width: 100%; margin: 8px 0 12px; }

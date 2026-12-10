@@ -4,7 +4,8 @@
 import * as D from '../db.js';
 import * as ML from '../matchlog.js';
 import { parseHash, toast } from '../app.js';
-import { esc, menuSheet, confirmSheet, formSheet, pickSheet } from '../ui.js';
+import * as K from '../ktcimport.js';
+import { esc, menuSheet, confirmSheet, formSheet, pickSheet, noticeSheet } from '../ui.js';
 
 let child = null; // modulo logmatch.js mentre una partita e' aperta
 
@@ -47,6 +48,8 @@ async function listScreen(el) {
     <div class="section-head"><h1>Log</h1>
       <button type="button" class="add" data-new aria-label="Nuova partita">+</button></div>
     <p class="meta">Registra la partita mentre giochi, o ricostruiscila dopo a mano: il battle report si ricava da qui.</p>
+    <button type="button" class="lg-import" data-import>⇩ Importa dalla KT Companion</button>
+    <input type="file" accept=".json,application/json" hidden data-import-file>
     ${matches.length ? `<ul class="list" data-list="match">${matches.map((m, i) => `
       <li class="item">
         <a class="item-main" href="#/log?m=${m.id}">
@@ -60,6 +63,9 @@ async function listScreen(el) {
     : '<p class="empty">Nessuna partita. Tocca + per iniziarne una.</p>'}`;
 
   el.querySelector('[data-new]').addEventListener('click', () => newMatch());
+  const fileInput = el.querySelector('[data-import-file]');
+  el.querySelector('[data-import]').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
+  fileInput.addEventListener('change', () => { const f = fileInput.files && fileInput.files[0]; if (f) importKtc(f); });
   el.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('click', () => {
     const m = matches.find((x) => x.id === Number(b.dataset.menu));
     menuSheet(vsText(m), [
@@ -117,5 +123,86 @@ async function newMatch() {
     const id = await D.createMatch({ gameId: game.id, name: v.name, mission: v.mission, mode: v.mode, sides: [side(0), side(1)] });
     await D.setSetting('lastLogGameId', game.id);
     location.hash = `#/log?m=${id}`;
+  } catch (err) { console.error(err); toast('Errore: ' + err.message); }
+}
+
+
+// ---------- import dalla KT Companion (Passo 18) ----------
+// File: KT Companion > Storico > partita > "Esporta per Sticker Battle Report" (o il suo export dello Storico).
+// Passi: partita (se sono piu') -> gioco -> squadre -> operativi (proposte dai nomi) -> riepilogo -> partita in ricostruzione.
+async function importKtc(file) {
+  let f;
+  try { f = K.parseKtcFile(await file.text()); } catch (err) {
+    await noticeSheet({ title: 'File non valido', lines: [err.message, 'Serve il file della KT Companion: Storico > partita > «Esporta per Sticker Battle Report».'] });
+    return;
+  }
+  let p = f.partite[0];
+  if (f.partite.length > 1) {
+    const i = await pickSheet({ title: 'Quale partita?', options: f.partite.map((x, k) => ({ value: String(k), label: K.gameLabel(x, f.nomiEN), sub: K.gameSub(x) })) });
+    if (i == null) return;
+    p = f.partite[Number(i)];
+  }
+  const already = await D.findImportedMatch(p.id);
+  if (already) {
+    const ok = await confirmSheet({ title: 'Partita già importata', lines: [`Questa partita è già nel Log («${vsText(already)}»). Importandola di nuovo ne nasce un'altra.`], confirmLabel: 'Importa di nuovo' });
+    if (!ok) return;
+  }
+  const games = await D.listGames();
+  if (!games.length) { toast('Aggiungi prima un gioco in Libreria'); return; }
+  const kts = games.filter((g) => K.normName(g.name) === 'kill team');
+  let game = kts.length === 1 ? kts[0] : null;
+  if (!game) {
+    const gid = await pickSheet({ title: 'In quale gioco?', options: games.map((g) => ({ value: String(g.id), label: g.name })) });
+    if (gid == null) return;
+    game = games.find((g) => g.id === Number(gid));
+  }
+  const plan = K.buildPlan(p, f);
+  const L = game.labels || {};
+  const factions = await D.listFactions(game.id);
+  const teamText = (s) => [plan.sides[s].teamEN, plan.sides[s].teamIT].filter((x, k, a) => x && a.indexOf(x) === k).join(' / ') || '?';
+  const who = (s) => plan.sides[s].player || `Giocatore ${s + 1}`;
+  const sv = await formSheet({
+    title: `Squadre - ${game.name}`,
+    submitLabel: 'Avanti',
+    fields: [0, 1].flatMap((s) => [
+      { name: 'f' + s, label: `${L.faction || 'Fazione'} di ${who(s)}: ${teamText(s)}`, type: 'select',
+        value: String(K.bestMatch(K.factionNames(plan, s), factions) ?? ''),
+        options: [{ value: '', label: `(nessuna: solo il nome «${plan.sides[s].teamEN || plan.sides[s].teamIT}»)` }, ...factions.map((x) => ({ value: String(x.id), label: x.name }))] },
+      { name: 'c' + s, label: `Colore di ${who(s)}`, type: 'select', value: ML.DEFAULT_TEAM_KEYS[s], options: ML.TEAM_COLORS.map((c) => ({ value: c.key, label: c.label })) }
+    ])
+  });
+  if (!sv) return;
+  if (sv.c0 === sv.c1) { toast('I due team devono avere colori diversi'); return; }
+  const chosen = [0, 1].map((s) => factions.find((x) => String(x.id) === sv['f' + s]) || null);
+  const lib = await Promise.all(chosen.map((fc) => (fc ? D.listUnits(fc.id) : [])));
+  const unitsWithLib = plan.units.filter((u) => lib[u.side].length);
+  let uv = {};
+  if (unitsWithLib.length) {
+    uv = await formSheet({
+      title: 'Abbina gli operativi alla Libreria',
+      submitLabel: 'Avanti',
+      fields: unitsWithLib.map((u) => ({
+        name: u.key, type: 'select', label: `${who(u.side)} · ${u.nameEN || u.nameIT}${u.nameEN && u.nameIT ? ` (${u.nameIT})` : ''}`,
+        value: String(K.bestMatch(K.unitNames(u), lib[u.side]) ?? ''),
+        options: [{ value: '', label: `(solo il nome: ${K.rosterName(u, null)})` }, ...lib[u.side].map((x) => ({ value: String(x.id), label: x.name }))]
+      }))
+    });
+    if (!uv) return;
+  }
+  const choice = {
+    gameId: game.id,
+    sides: [0, 1].map((s) => ({ factionId: chosen[s] ? chosen[s].id : null, factionName: chosen[s] ? chosen[s].name : (plan.sides[s].teamEN || plan.sides[s].teamIT), color: sv['c' + s] })),
+    units: Object.fromEntries(plan.units.map((u) => {
+      const lu = uv[u.key] ? lib[u.side].find((x) => String(x.id) === uv[u.key]) : null;
+      return [u.key, { unitId: lu ? lu.id : null, name: K.rosterName(u, lu) }];
+    }))
+  };
+  const ok = await confirmSheet({ title: `Importare ${who(0)} vs ${who(1)}?`, lines: K.planSummary(plan), confirmLabel: 'Importa' });
+  if (!ok) return;
+  try {
+    const id = await D.importKtcMatch(plan, choice);
+    await D.setSetting('lastLogGameId', game.id);
+    toast('Partita importata');
+    location.hash = `#/log?m=${id}&v=cron`;
   } catch (err) { console.error(err); toast('Errore: ' + err.message); }
 }
