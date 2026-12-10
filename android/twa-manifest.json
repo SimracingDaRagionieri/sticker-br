@@ -1,6 +1,6 @@
 {
   "packageId": "io.github.simracingdaragionieri.stickerbr",
-  "host": "simracingdaragionieri.github.io",
+  "host": "sticker-br.vercel.app",
   "name": "Sticker Battle Report",
   "launcherName": "Sticker BR",
   "display": "standalone",
@@ -12,9 +12,9 @@
   "navigationDividerColorDark": "#111111",
   "backgroundColor": "#111111",
   "enableNotifications": false,
-  "startUrl": "/sticker-br/index.html",
-  "iconUrl": "https://simracingdaragionieri.github.io/sticker-br/icons/icon-512.png",
-  "maskableIconUrl": "https://simracingdaragionieri.github.io/sticker-br/icons/icon-maskable-512.png",
+  "startUrl": "/index.html",
+  "iconUrl": "https://sticker-br.vercel.app/icons/icon-512.png",
+  "maskableIconUrl": "https://sticker-br.vercel.app/icons/icon-maskable-512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./android.keystore",
@@ -24,7 +24,7 @@
   "appVersionCode": 1,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://simracingdaragionieri.github.io/sticker-br/manifest.webmanifest",
+  "webManifestUrl": "https://sticker-br.vercel.app/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
   "alphaDependencies": {
@@ -33,7 +33,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://simracingdaragionieri.github.io/sticker-br/",
+  "fullScopeUrl": "https://sticker-br.vercel.app/",
   "minSdkVersion": 24,
   "orientation": "portrait",
   "fingerprints": [],

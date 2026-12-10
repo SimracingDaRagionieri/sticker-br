@@ -13,7 +13,7 @@ HTML + CSS + JavaScript a moduli, nessuna build, nessun CDN.
 
 ## App Android (APK)
 
-La cartella `android/` contiene una Trusted Web Activity che apre il sito: l'APK si costruisce con GitHub Actions (workflow "APK Android") e si scarica da https://github.com/SimracingDaRagionieri/sticker-br/releases/download/apk/sticker-br.apk . Gli aggiornamenti arrivano dal sito, non serve reinstallare. Dettagli (firma, segreti, assetlinks.json) in SPEC.md, Passo 17.
+L'app e' pubblicata anche su Vercel (https://sticker-br.vercel.app/, stesso repo, nessuna build), che serve `/.well-known/assetlinks.json` alla radice. La cartella `android/` contiene una Trusted Web Activity che apre quell'indirizzo: l'APK si costruisce con GitHub Actions (workflow "APK Android") e si scarica da https://github.com/SimracingDaRagionieri/sticker-br/releases/download/apk/sticker-br.apk . Gli aggiornamenti arrivano dal sito, non serve reinstallare. Dettagli (firma, segreti, assetlinks.json) in SPEC.md, Passo 17.
 
 ## Aggiornare l'app
 

@@ -149,7 +149,7 @@
                 <data android:scheme="https"
                     android:host="@string/hostName"
                 
-                    android:pathPrefix="/sticker-br/"
+                    android:pathPrefix="/"
                 
                 />
             </intent-filter>
