@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.simracingdaragionieri.stickerbr",
+      "sha256_cert_fingerprints": [
+        "65:3D:6E:14:5B:96:6D:68:64:8C:5E:BD:31:3B:78:54:E2:35:6C:68:9A:C7:22:05:4C:8E:02:68:0D:05:9D:EE"
+      ]
+    }
+  }
+]

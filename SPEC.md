@@ -4,6 +4,7 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 
 ## Stato di avanzamento (aggiornato al 10/12/2026)
 
+- PASSO 17 (App Android TWA) REALIZZATO, DA PROVARE SUL TELEFONO. Cartella `android/` + workflow `.github/workflows/android-apk.yml`; nessun file dell'app web toccato. Serve il repo `SimracingDaRagionieri.github.io` con `.well-known/assetlinks.json` per togliere la barra dell'indirizzo. Dettaglio nella sezione "Passo 17" in fondo.
 - PASSO 16 (Richiesta di Manu del 10/12: nomi col colore del team negli sticker, bordo arancione su tutte le azioni) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v23'. Dettaglio nella sezione "Passo 16" in fondo. Test aggiornati: `tests/logsticker-test.mjs` (teamNameColors, applyNameColors), `tests/actions-test.mjs` (actionAccent), `tests/ui-logsticker-test.py` (opzione nel pannello Genera, pixel del colore del team negli sticker).
 - PASSO 15 (Segnalazioni di Manu del 24/11: nome miniatura sull'azione, Salva/Condividi singolo dalla coda) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v22'. Dettaglio nella sezione "Passo 15" in fondo. Test aggiornati: `tests/ui-logsticker-test.py` (azione PNG dal log composta, interruttore in Anteprima, pulsanti singoli della coda). Tutti i test verdi. Nessun altro passo previsto.
 - PASSO 14 (Colori dei team) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v21'. Dettaglio nella sezione "Passo 14". Test nuovi dentro `tests/logexport-test.mjs` (teamColors, contrasti, operatori colore nel PDF) e `tests/ui-rifiniture-test.py` (classi tm0/tm1, variabili --t0/--t1, scelta colori dal menu e dal form, colori uguali rifiutati, lista, PDF). Tutti i test verdi. Nessun altro passo previsto.
@@ -550,3 +551,20 @@ VERIFICA SUL TELEFONO (Passo 16):
 4. Cronologia > voce > "Crea sticker": interruttore "Nomi col colore del team"; spento torna come prima.
 5. Crea > Azioni > Charge (azione disegnata senza colore): bordo arancione come Reposition. Libreria > Azioni > ⋮ > "Modifica testo, colore, icona…": "Colore bordo" ha "Nessun bordo" per toglierlo.
 
+
+### Passo 17 – App Android (TWA) (FATTO, da provare sul telefono)
+
+Realizzato (10/12/2026). Richiesta di Vando: un APK da installare, come per il companion di Kill Team, che apre il sito, cosi' gli aggiornamenti arrivano col push senza reinstallare. Nessun file dell'app web e' cambiato (CACHE_VERSION invariata).
+
+- Trusted Web Activity generata con `@bubblewrap/core` 1.28 (template ufficiale, androidbrowserhelper 2.8.0) nella cartella `android/`. Pacchetto `io.github.simracingdaragionieri.stickerbr`, nome "Sticker Battle Report", icona "Sticker BR", avvio `https://simracingdaragionieri.github.io/sticker-br/index.html`, scope `/sticker-br/`, verticale, colori #111111, ripiego Custom Tab. `android/twa-manifest.json` e' la configurazione Bubblewrap (si puo' rigenerare con `bubblewrap update`).
+- Build su GitHub Actions: `.github/workflows/android-apk.yml` (manuale da Actions > "APK Android" > Run workflow, oppure automatico a ogni push che tocca `android/`). `versionCode` = numero di esecuzione del workflow, quindi ogni APK nuovo si installa sopra il vecchio. L'APK firmato va nella release `apk`: https://github.com/SimracingDaRagionieri/sticker-br/releases/download/apk/sticker-br.apk (anche come artifact del workflow). Senza segreti fa solo una build di prova non firmata.
+- Firma: chiave PKCS12 alias `stickerbr`, SHA-256 `65:3D:6E:14:5B:96:6D:68:64:8C:5E:BD:31:3B:78:54:E2:35:6C:68:9A:C7:22:05:4C:8E:02:68:0D:05:9D:EE`. La chiave NON e' nel repository (`*.keystore` in .gitignore): sta nei segreti del repo `ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASSWORD` e nella copia di Vando. Se si perde, l'app va disinstallata e reinstallata con una chiave nuova (e assetlinks aggiornato).
+- Digital Asset Links: Android cerca `https://simracingdaragionieri.github.io/.well-known/assetlinks.json`, alla RADICE del dominio, non sotto `/sticker-br/`. Su GitHub Pages serve quindi il repository del sito utente `SimracingDaRagionieri.github.io` (pubblico) con `.well-known/assetlinks.json` (contenuto in `android/assetlinks.json`) e un file `.nojekyll` (Jekyll altrimenti ignora le cartelle che iniziano col punto). Se in futuro altre app TWA usano lo stesso dominio, i loro blocchi si aggiungono nello stesso array. Finche' il file manca l'app funziona lo stesso, ma mostra la barra dell'indirizzo in alto.
+- Dati: la TWA usa il browser predefinito (di solito Chrome) e ne condivide il salvataggio per il sito, quindi vede lo stesso database della PWA installata da Chrome. Se il browser predefinito e' un altro (es. Samsung Internet), il database e' separato: fare prima Altro > Backup dalla PWA e ripristinarlo nell'app.
+
+VERIFICA SUL TELEFONO (Passo 17):
+1. Prima: Altro > Backup dalla PWA attuale (per sicurezza).
+2. Scarica `sticker-br.apk` dal link della release e installalo (consenti "origini sconosciute" per Chrome/Files se richiesto).
+3. Apri "Sticker BR": schermo intero, nessuna barra dell'indirizzo (se c'e', assetlinks non e' ancora a posto). I dati sono quelli della PWA.
+4. Salva uno sticker: finisce in Download e InShot lo vede; Condividi apre il menu di condivisione.
+5. Dopo un aggiornamento del sito, la barra "Nuova versione disponibile" compare anche nell'app.

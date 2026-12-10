@@ -5,3 +5,11 @@ tests/fixtures/
 tests/fixtures-synth/
 node_modules
 package-lock.json
+
+# Progetto Android (TWA): file generati e chiavi di firma, mai nel repository
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks

@@ -11,6 +11,10 @@ HTML + CSS + JavaScript a moduli, nessuna build, nessun CDN.
 4. Dopo 1-2 minuti l'app è su `https://<tuo-utente>.github.io/sticker-br/`.
 5. Apri l'indirizzo con Chrome su Android: menu ⋮ → *Installa app*.
 
+## App Android (APK)
+
+La cartella `android/` contiene una Trusted Web Activity che apre il sito: l'APK si costruisce con GitHub Actions (workflow "APK Android") e si scarica da https://github.com/SimracingDaRagionieri/sticker-br/releases/download/apk/sticker-br.apk . Gli aggiornamenti arrivano dal sito, non serve reinstallare. Dettagli (firma, segreti, assetlinks.json) in SPEC.md, Passo 17.
+
 ## Aggiornare l'app
 
 A ogni modifica ai file incrementa `CACHE_VERSION` in `sw.js`. All'apertura successiva compare la barra "Nuova versione disponibile - Aggiorna".
