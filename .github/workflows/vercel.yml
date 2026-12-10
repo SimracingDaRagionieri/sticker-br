@@ -1,0 +1,31 @@
+# Pubblica il sito su Vercel (https://sticker-br.vercel.app) a ogni push su main.
+# Serve un solo segreto: VERCEL_TOKEN (vercel.com/account/tokens).
+# Il progetto Vercel "sticker-br" esiste gia': il workflow lo collega per nome.
+name: Deploy Vercel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: vercel-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy in produzione
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::warning::Manca il segreto VERCEL_TOKEN: nessun deploy su Vercel."
+            exit 0
+          fi
+          npm i -g vercel@latest >/dev/null
+          vercel link --yes --project sticker-br --token "$VERCEL_TOKEN"
+          vercel deploy --prod --yes --token "$VERCEL_TOKEN"
