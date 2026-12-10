@@ -326,7 +326,8 @@ with sync_playwright() as pw:
     menu_item(page, 'Genera sticker della partita')
     sheet_wait(page)
     lab = page.locator('.sheet .check span').all_inner_texts()
-    check(lab == ['Attivazioni (2)', 'Azioni (4)', 'Risultati (3)', 'Punti (1)'], f'spunte con i numeri: {lab}')
+    check(lab == ['Attivazioni (2)', 'Azioni (4)', 'Risultati (3)', 'Punti (1)', 'Nomi col colore del team'], f'spunte con i numeri: {lab}')
+    check(page.locator('.sheet input[name="opts"][value="team"]').is_checked(), 'opzione "Nomi col colore del team" accesa di partenza')
     check(all(page.locator('.sheet .check input').nth(i).is_checked() for i in range(4)), 'tutte spuntate in partenza')
     for t in ['activation', 'action', 'score']:
         page.locator(f'.sheet input[value="{t}"]').uncheck()
@@ -410,6 +411,26 @@ with sync_playwright() as pw:
     r = page.evaluate("""async (mid) => { const L = await import('./js/logsource.js'); let c = 0; return await L.generateForMatch(mid, ['activation', 'action', 'result', 'score'], { shouldStop: () => c++ >= 1 }); }""", mid)
     check(r['done'] == 1 and r['stopped'] is True, f'interruzione: {r}')
     check(len(queue(page)) == n0, 'dopo l\'interruzione gli sticker gia\' in coda restano')
+    # colori dei team sui nomi (10/12/2026): pixel del colore del team presenti solo con i colori accesi
+    tc = page.evaluate("""async (mid) => {
+      const L = await import('./js/logsource.js'); const LS = await import('./js/logsticker.js'); const D = await import('./js/db.js');
+      const m = await L.loadMatch(mid);
+      const count = async (blob, hex) => {
+        const bmp = await createImageBitmap(blob); const c = new OffscreenCanvas(bmp.width, bmp.height); const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+        const d = g.getImageData(0, 0, bmp.width, bmp.height).data; const r = parseInt(hex.slice(1, 3), 16), gg = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+        let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250 && Math.abs(d[i] - r) < 12 && Math.abs(d[i + 1] - gg) < 12 && Math.abs(d[i + 2] - b) < 12) n++; return n; };
+      const out = {};
+      for (const type of ['activation', 'action', 'result']) {
+        const it = m.items.find((i) => i.type === type && (type !== 'action' || i.unitName));
+        const src = await L.resolveSource(it); const tpl = await D.getDefaultTemplate(it.templateKind);
+        const nameTpl = await D.getDefaultTemplate('activation');
+        const cols = LS.teamNameColors(m.match, it); const hex = type === 'result' ? cols.target : cols.unit;
+        const on = await L.renderLogItem(it, src, tpl, { nameTpl, colors: cols }); const off = await L.renderLogItem(it, src, tpl, { nameTpl });
+        out[type] = { hex, on: await count(on, hex), off: await count(off, hex) };
+      }
+      return out; }""", mid)
+    for k, v in tc.items():
+        check(v['hex'] and v['on'] > 300 and v['off'] < v['on'] / 10, f'nome col colore del team ({k}): {v}')
     # eliminazione di miniatura, arma, azione e immagini: il log resta, gli sticker si generano ancora (solo il nome)
     js(page, "async (m, a) => { await m.deleteUnit(a.u); await m.deleteWeapon(a.w); await m.deleteAction(a.s); await m.deleteAction(a.g); }", {'u': ids['uSgt'], 'w': ids['wClaw'], 's': ids['shoot'], 'g': ids['sig']})
     r = page.evaluate("""async (mid) => { const L = await import('./js/logsource.js'); return await L.generateForMatch(mid, ['activation', 'action', 'result', 'score']); }""", mid)

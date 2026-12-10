@@ -2,8 +2,9 @@
 
 Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli passi fanno riferimento alle sezioni 2–4.
 
-## Stato di avanzamento (aggiornato al 24/11/2026, mattina)
+## Stato di avanzamento (aggiornato al 10/12/2026)
 
+- PASSO 16 (Richiesta di Manu del 10/12: nomi col colore del team negli sticker, bordo arancione su tutte le azioni) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v23'. Dettaglio nella sezione "Passo 16" in fondo. Test aggiornati: `tests/logsticker-test.mjs` (teamNameColors, applyNameColors), `tests/actions-test.mjs` (actionAccent), `tests/ui-logsticker-test.py` (opzione nel pannello Genera, pixel del colore del team negli sticker).
 - PASSO 15 (Segnalazioni di Manu del 24/11: nome miniatura sull'azione, Salva/Condividi singolo dalla coda) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v22'. Dettaglio nella sezione "Passo 15" in fondo. Test aggiornati: `tests/ui-logsticker-test.py` (azione PNG dal log composta, interruttore in Anteprima, pulsanti singoli della coda). Tutti i test verdi. Nessun altro passo previsto.
 - PASSO 14 (Colori dei team) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v21'. Dettaglio nella sezione "Passo 14". Test nuovi dentro `tests/logexport-test.mjs` (teamColors, contrasti, operatori colore nel PDF) e `tests/ui-rifiniture-test.py` (classi tm0/tm1, variabili --t0/--t1, scelta colori dal menu e dal form, colori uguali rifiutati, lista, PDF). Tutti i test verdi. Nessun altro passo previsto.
 - PASSO 13 (Rifiniture + esportazione del log in PDF) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v18'. Dettaglio nella sezione "Passo 13". Test nuovi: `node tests/logexport-test.mjs` (PDF riletto con pdf.js), `python3 tests/ui-rifiniture-test.py` (Altro, cartella dedicata con finta cartella, PDF dal menu, offline con service worker, aree di tocco e contrasti su tutte le schermate); `ui-crea-test.py` ora crea i 300 elementi con `tests/testdata.js`. Tutti gli altri test verdi. Non ci sono altri passi previsti: restano solo le prove sul telefono e i difetti noti elencati nel Passo 13.
@@ -530,4 +531,22 @@ VERIFICA SUL TELEFONO (Passo 15):
 3. Menu partita > "Genera sticker della partita…" (togli "Attivazioni" se non vuoi il doppione) > Apri la coda: le azioni hanno il nome sopra.
 4. In coda, "Salva" su una riga: un solo file in Download (o nella cartella); "Condividi": share sheet con un solo file. La coda resta com'era.
 5. In InShot lo sticker composto ha la trasparenza.
+
+### Passo 16 – Nomi col colore del team e bordo arancione sulle azioni (FATTO, da provare sul telefono)
+
+Realizzato (10/12/2026, CACHE_VERSION 'v23'). Richiesta di Manu (via Vando): i nomi dei team negli sticker con un colore diverso per team (es. orchi verdi, vespid arancioni), il nome dell'azione resta uguale; il bordo arancione visto su Reposition va messo su tutte le azioni.
+
+- DECISIONE: il colore di un team e' quello scelto per la partita al Passo 14 (`matches.sides[i].color`, tavolozza `ML.TEAM_COLORS`, valore `hex`; predefiniti blu e arancione). Per avere orchi verdi e vespid arancioni: Log > partita > menu ⋮ > "Modifica dati partita…". Nessun colore per fazione salvato in Libreria.
+- Solo sticker dal log (Crea e Libreria non sanno a che team appartiene una miniatura): `logsticker.js` aggiunge alle voci `unitSide` (lato della miniatura nella rosa, altrimenti `ev.side`) e `targetSide` (lato del bersaglio; per i punti il lato che segna). `LS.teamNameColors(match, item)` -> `{ unit, target }`; `LS.applyNameColors(cfg, colors)` cambia solo il colore delle righe `unit`, `faction` (-> unit) e `target` di una copia del template; azione, arma, danni, stato e testo fisso restano del colore del template. Il nome sopra l'azione (Passo 15) prende il colore del team anche sopra i PNG importati (il PNG non cambia).
+- Opzioni (si aggiunge, non si toglie): pannello "Genera sticker della partita…" con la spunta "Nomi col colore del team" (accesa); Anteprima dal log con l'interruttore "Nomi col colore del team" (acceso). Spenti, gli sticker sono identici a prima. `generateForMatch(..., { teamColors = true })`, `renderLogItem(..., { nameTpl, colors })`, `buildLogInput(item, src, tpl, colors)`, `renderNameSticker(name, tpl, color)`, `withNameAbove(item, blob, tpl, name, color)`.
+- Bordo delle azioni DISEGNATE: un'azione senza colore scelto ha ora il bordo arancione `#fb8c00` (lo stesso "Arancione" del menu colori). `stickerinput.js`: `DEFAULT_ACTION_ACCENT`, `actionAccent(a)` (colore scelto, altrimenti arancione; `'none'` = nessun bordo), `actionDot(a)` (pallino negli elenchi = bordo effettivo, nessuno per i PNG). Menu colori dell'azione ("Colore bordo"): "Predefinito (arancione)", "Nessun bordo" (salvato `accentColor: 'none'`, accettato da `cleanColor`), poi i colori. Vale come prima solo se il template non ha un proprio `plate.border` (il template "Azione" predefinito non ce l'ha). Nessuna migrazione: le azioni con "Nessuno" passano all'arancione.
+- Azioni PNG importate: invariate (stessi byte). Se Reposition di Manu e' un PNG col bordo disegnato dentro, il bordo sugli altri PNG va fatto nei file (o reimportando i PNG col bordo); vedi limiti.
+- Limiti: colori dei team solo negli sticker dal log; tavolozza fissa di 8 colori (quella del Passo 14); nessun bordo aggiunto ai PNG importati.
+
+VERIFICA SUL TELEFONO (Passo 16):
+1. Aggiorna l'app (Altro > App: "Versione dell'app: v23").
+2. Log > partita > menu ⋮ > "Modifica dati partita…": colori dei due team (es. verde e arancione).
+3. Menu ⋮ > "Genera sticker della partita…": la spunta "Nomi col colore del team" e' accesa; Genera, Apri la coda: i nomi delle miniature (e del bersaglio nei Risultati) hanno il colore del loro team, il nome dell'azione resta bianco.
+4. Cronologia > voce > "Crea sticker": interruttore "Nomi col colore del team"; spento torna come prima.
+5. Crea > Azioni > Charge (azione disegnata senza colore): bordo arancione come Reposition. Libreria > Azioni > ⋮ > "Modifica testo, colore, icona…": "Colore bordo" ha "Nessun bordo" per toglierlo.
 

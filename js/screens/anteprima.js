@@ -11,11 +11,11 @@ import { renderSticker } from '../render.js';
 import { shareBlobs, stickerFilename } from '../export.js';
 import { saveSticker, savedText } from '../folder.js';
 import { getLogItem, withNameAbove, itemActionText } from '../logsource.js';
-import { itemFilename, itemLabel, joinDamageLeft } from '../logsticker.js';
+import { itemFilename, itemLabel, joinDamageLeft, teamNameColors, applyNameColors } from '../logsticker.js';
 import { queueButtonHTML, bindQueueButton } from './coda.js';
 import { toast, parseHash, canGoBack } from '../app.js';
 import { esc } from '../ui.js';
-import { actionText, isPngAction } from '../stickerinput.js';
+import { actionText, isPngAction, actionAccent } from '../stickerinput.js';
 
 let token = 0;
 
@@ -126,6 +126,9 @@ export async function render(el) {
   const canName = fromLog && logItem.type === 'action' && !!logItem.unitName;
   const nameTpl = canName ? await D.getDefaultTemplate('activation') : null;
   if (!alive()) return;
+  // Nomi col colore del team (dal log): miniatura/fazione col colore del suo lato, bersaglio col colore del suo lato.
+  const teamCols = fromLog ? teamNameColors(logMatch, logItem) : null;
+  const canTeam = !!teamCols && (teamCols.unit || teamCols.target) && (!png || !!nameTpl);
 
   const st = {
     tpl: tpl0,
@@ -140,7 +143,8 @@ export async function render(el) {
     damageText: fromLog ? logItem.damageText || '' : '',
     woundsLeftText: fromLog ? logItem.woundsLeftText || '' : '',
     statusText: fromLog ? logItem.statusText || '' : '',
-    showName: !!nameTpl
+    showName: !!nameTpl,
+    teamColor: !!canTeam
   };
   // Gli interruttori partono da quanto prevede il template, solo se l'immagine esiste.
   const resetToggles = () => {
@@ -178,6 +182,7 @@ export async function render(el) {
     <div class="chips" role="group" aria-label="Template">
       ${templates.map((t) => `<button type="button" class="chip" data-tpl="${t.id}" aria-pressed="${t.id === st.tpl.id}">${esc(t.name)}</button>`).join('')}
     </div>`}
+    ${canTeam ? `<div class="toggles"><label class="check"><input type="checkbox" data-toggle="team"><span>Nomi col colore del team</span></label></div>` : ''}
     ${kind === 'action' && hasIcon ? `<div class="toggles"><label class="check"><input type="checkbox" data-toggle="icon"><span>Icona azione</span></label></div>` : ''}
     ${nameTpl ? `<div class="toggles"><label class="check"><input type="checkbox" data-toggle="name"><span>Nome ${esc(L.unit.toLowerCase())} sopra l'azione</span></label></div>
       <label class="field"><span>${esc(L.unit)}</span><input type="text" data-text="unit" value="${esc(st.unitText)}" autocomplete="off" spellcheck="false"></label>` : ''}
@@ -209,8 +214,9 @@ export async function render(el) {
   const img = $('#pv-img');
   const wait = $('#pv-wait');
   const syncToggles = () => {
-    const u = $('[data-toggle="unit"]'), w = $('[data-toggle="weapon"]'), ic = $('[data-toggle="icon"]'), nm = $('[data-toggle="name"]');
+    const u = $('[data-toggle="unit"]'), w = $('[data-toggle="weapon"]'), ic = $('[data-toggle="icon"]'), nm = $('[data-toggle="name"]'), tm = $('[data-toggle="team"]');
     if (nm) nm.checked = st.showName;
+    if (tm) tm.checked = st.teamColor;
     if (u) u.checked = st.showUnitImg;
     if (w) w.checked = st.showWeaponImg;
     if (ic) ic.checked = st.showIcon;
@@ -224,14 +230,14 @@ export async function render(el) {
   let dirty = false; // c'e' un testo modificato non ancora disegnato
 
   const buildInput = () => {
-    const cfg = structuredClone(st.tpl.config || {});
+    const cfg = applyNameColors(structuredClone(st.tpl.config || {}), st.teamColor ? teamCols : null);
     cfg.image = { ...(cfg.image || {}), show: action ? st.showIcon : st.showUnitImg };
     cfg.weaponImage = { ...(cfg.weaponImage || {}), show: st.showWeaponImg };
     const data = {
       unitName: st.unitText, weaponName: st.weaponText, actionName: st.actionText,
       factionName: faction ? faction.name : '',
       unitImage: action ? src.actionImage : src.unitImage, weaponImage: src.weaponImage,
-      accentColor: action ? action.accentColor : null
+      accentColor: action ? actionAccent(action) : null
     };
     if (isResult) {
       data.targetName = st.targetText;
@@ -249,7 +255,7 @@ export async function render(el) {
     const mine = ++gen;
     // Azione 'png': il Blob originale, mai ridisegnato.
     let p = png ? Promise.resolve(src.actionImage) : (() => { const { data, cfg } = buildInput(); return renderSticker(data, cfg); })();
-    if (nameTpl && st.showName && st.unitText.trim()) p = p.then((b) => withNameAbove(logItem, b, nameTpl, st.unitText));
+    if (nameTpl && st.showName && st.unitText.trim()) p = p.then((b) => withNameAbove(logItem, b, nameTpl, st.unitText, st.teamColor && teamCols ? teamCols.unit : null));
     pending = p;
     p.then((blob) => {
       if (!alive() || mine !== gen) return;
@@ -323,6 +329,8 @@ export async function render(el) {
   if (ic) ic.addEventListener('change', () => { st.showIcon = ic.checked; draw(); });
   const nmT = $('[data-toggle="name"]');
   if (nmT) nmT.addEventListener('change', () => { st.showName = nmT.checked; draw(); });
+  const tmT = $('[data-toggle="team"]');
+  if (tmT) tmT.addEventListener('change', () => { st.teamColor = tmT.checked; draw(); });
 
   el.querySelectorAll('[data-text]').forEach((inp) => inp.addEventListener('input', () => {
     st[inp.dataset.text + 'Text'] = inp.value;

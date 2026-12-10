@@ -14,13 +14,14 @@ import { toast } from '../app.js';
 import { esc, openSheet, closeSheet, confirmSheet, menuSheet, formSheet } from '../ui.js';
 import { pickImage } from '../crop.js';
 import { nameFromFile, isPngBytes, planImport } from '../actionfiles.js';
+import { actionDot } from '../stickerinput.js';
 
 const THUMB_SIDE = 96;
 const ICON_MAX = 512;
 
-// Colori accento (valore salvato: '#rrggbb' oppure '' = nessuno).
+// Colori accento (valore salvato: '#rrggbb'; null = predefinito arancione; 'none' = nessun bordo).
 const ACTION_COLORS = [
-  ['', 'Nessuno'], ['#e53935', 'Rosso'], ['#fb8c00', 'Arancione'], ['#fdd835', 'Giallo'],
+  ['', 'Predefinito (arancione)'], ['none', 'Nessun bordo'], ['#e53935', 'Rosso'], ['#fb8c00', 'Arancione'], ['#fdd835', 'Giallo'],
   ['#43a047', 'Verde'], ['#00acc1', 'Azzurro'], ['#1e88e5', 'Blu'], ['#8e24aa', 'Viola'],
   ['#ec407a', 'Rosa'], ['#bdbdbd', 'Grigio'], ['#ffffff', 'Bianco']
 ];
@@ -110,7 +111,7 @@ function actionSheet({ title, askName = false, label = '', color = '', scope = n
         <label class="field"><span>Testo sullo sticker (facoltativo: se vuoto scrive il nome)</span>
           <input type="text" name="label" value="${esc(label)}" autocomplete="off" spellcheck="false"></label>
         ${scopes.length ? `<label class="field"><span>Valida per</span><select name="scope">${scopes.map((o) => `<option value="${esc(o.value)}"${String(o.value) === String(scope) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>` : ''}
-        <label class="field"><span>Colore accento (facoltativo)</span><select name="color">${options.map((o) => `<option value="${esc(o.value)}"${o.value === cur ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>
+        <label class="field"><span>Colore bordo</span><select name="color">${options.map((o) => `<option value="${esc(o.value)}"${o.value === cur ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>
         <div class="field"><span>Icona (facoltativa, a sinistra del testo)</span>
           <div class="row"><button type="button" data-icon>${hasIcon ? 'Cambia icona' : 'Scegli icona'}</button>${hasIcon ? '<button type="button" data-icon-clear>Rimuovi icona</button>' : ''}</div>
           <p class="meta" data-icon-status>${hasIcon ? 'Icona attuale mantenuta.' : 'Nessuna icona.'}</p></div>
@@ -163,7 +164,7 @@ export async function actionsSections(ctx, h, game) {
   const section = (key, title, items, empty) => `
     ${h.sectionHead(title, key)}
     <div class="row"><button type="button" data-import-png="${key}">Importa PNG</button></div>
-    ${h.listHTML(key, items, { thumb, dot: (a) => a.accentColor, meta, empty })}`;
+    ${h.listHTML(key, items, { thumb, dot: actionDot, meta, empty })}`;
 
   const html = (game ? section('action', 'Azioni', own, 'Nessuna azione. Importa dei PNG o tocca + per crearne una (es. Overwatch, Charge).') : '')
     + section('gaction', 'Azioni valide per tutti i giochi', glob, 'Nessuna. Servono per le azioni uguali in ogni gioco.');

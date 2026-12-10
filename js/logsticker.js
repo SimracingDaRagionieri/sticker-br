@@ -9,7 +9,7 @@
 // se le righe esistono ancora.
 
 import { logStickerFilename } from './export.js';
-import { parseSigned } from './matchlog.js';
+import { parseSigned, teamColors } from './matchlog.js';
 
 export const STICKER_TYPES = ['activation', 'action', 'result', 'score'];
 export const TYPE_LABELS = { activation: 'Attivazioni', action: 'Azioni', result: 'Risultati', score: 'Punti' };
@@ -94,6 +94,7 @@ export function itemFor(match, units, events, rep, index) {
   if (!isStickerEvent(ev)) return null;
   const byId = new Map(units.map((u) => [u.id, u]));
   const nm = (id) => (id != null && byId.has(id) ? byId.get(id).name : '');
+  const sideOfRef = (id) => (id != null && byId.has(id) && byId.get(id).side != null ? byId.get(id).side : null);
   const libId = (id) => (id != null && byId.has(id) ? byId.get(id).unitId ?? null : null);
   const sideName = (s) => {
     const x = ((match && match.sides) || [])[s];
@@ -106,7 +107,8 @@ export function itemFor(match, units, events, rep, index) {
   const data = ev.data || {};
   const base = { index, id: ev.id ?? null, seq: ev.seq, side: ev.side ?? null, event: ev };
   const type = TYPE_OF_EVENT[ev.type];
-  const common = { ...base, type, templateKind: TEMPLATE_KIND[type], unitName: nm(ev.unitRef), unitLibId: libId(ev.unitRef), factionName: factionOf(ev.side) };
+  const common = { ...base, type, templateKind: TEMPLATE_KIND[type], unitName: nm(ev.unitRef), unitLibId: libId(ev.unitRef), factionName: factionOf(ev.side),
+    unitSide: sideOfRef(ev.unitRef) ?? ev.side ?? null };
 
   if (type === 'activation') {
     const w = weaponOfActivation(events, index);
@@ -126,7 +128,7 @@ export function itemFor(match, units, events, rep, index) {
     const t = damageTexts({ amount, woundsLeft, incapacitated: incapacitatedAfter(events, index) });
     const weaponName = (atk && atk.data && atk.data.weaponName) || '';
     return { ...common, weaponName, weaponLibId: atk ? atk.weaponId ?? null : null, actionName: '', actionLibId: null,
-      targetName: nm(ev.targetRef), targetLibId: libId(ev.targetRef), amount, woundsLeft, ...t,
+      targetName: nm(ev.targetRef), targetLibId: libId(ev.targetRef), targetSide: sideOfRef(ev.targetRef), amount, woundsLeft, ...t,
       parts: [nm(ev.targetRef), `dmg${noNegZero(Number(amount) || 0)}`] };
   }
   // score
@@ -135,7 +137,7 @@ export function itemFor(match, units, events, rep, index) {
   const t = scoreTexts(p);
   const who = sideName(ev.side);
   return { ...common, unitName: '', unitLibId: null, weaponName: '', weaponLibId: null, actionName: '', actionLibId: null,
-    targetName: reason ? `${who}: ${reason}` : who, targetLibId: null, points: p, ...t,
+    targetName: reason ? `${who}: ${reason}` : who, targetLibId: null, targetSide: ev.side ?? null, points: p, ...t,
     parts: ['punti', who, `pt${p}`] };
 }
 
@@ -166,4 +168,23 @@ export function itemLabel(item) {
   if (item.type === 'action') return [item.unitName, item.actionName].filter(Boolean).join(' · ') || 'Azione';
   if (item.type === 'result') return `${item.targetName || '?'} ${item.damageLeftText}${item.statusText ? ' · ' + item.statusText : ''}`;
   return `${item.targetName} ${item.damageLeftText}`;
+}
+
+// Colori dei team sui nomi (10/12/2026): il nome della miniatura (e della fazione) prende il colore del suo lato nella
+// partita, il bersaglio il colore del lato del bersaglio; azione, arma, danni e stato restano del colore del template.
+// Ritorna { unit, target } in '#rrggbb' (null = lato sconosciuto, colore del template).
+export function teamNameColors(match, item) {
+  const tc = teamColors(match).map((c) => c.hex);
+  const pick = (s) => (s === 0 || s === 1 ? tc[s] : null);
+  return { unit: pick(item.unitSide ?? item.side), target: pick(item.targetSide) };
+}
+
+// Applica i colori a una copia delle righe del template: righe 'unit' e 'faction' -> colors.unit, 'target' -> colors.target.
+export function applyNameColors(cfg, colors) {
+  if (!colors || !cfg || !Array.isArray(cfg.lines)) return cfg;
+  cfg.lines = cfg.lines.map((l) => {
+    const c = l.source === 'unit' || l.source === 'faction' ? colors.unit : l.source === 'target' ? colors.target : null;
+    return c ? { ...l, color: c } : l;
+  });
+  return cfg;
 }

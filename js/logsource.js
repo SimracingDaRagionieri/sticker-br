@@ -7,7 +7,7 @@
 import * as D from './db.js';
 import * as LS from './logsticker.js';
 import { renderSticker, stackStickers } from './render.js';
-import { actionText, isPngAction } from './stickerinput.js';
+import { actionText, isPngAction, actionAccent } from './stickerinput.js';
 
 // Stato della partita + voci da stickerare per i tipi scelti (tutti se `types` manca).
 export async function loadMatch(matchId, types = LS.STICKER_TYPES) {
@@ -56,8 +56,9 @@ export const isPngItem = (item, src) => item.type === 'action' && isPngAction(sr
 export const itemActionText = (item, src) => (src && src.action && src.action.label && String(src.action.label).trim()) || item.actionName || actionText(src && src.action);
 
 // Dati e config di disegno con gli interruttori nello stato predefinito del template (come l'Anteprima).
-export function buildLogInput(item, src, tpl) {
-  const cfg = structuredClone((tpl && tpl.config) || {});
+// `colors` = LS.teamNameColors(...) per i nomi col colore del team (null = colori del template).
+export function buildLogInput(item, src, tpl, colors = null) {
+  const cfg = LS.applyNameColors(structuredClone((tpl && tpl.config) || {}), colors);
   const icon = item.type === 'action' && src.action && !isPngAction(src) ? src.actionImage || null : null;
   const mainImage = item.type === 'action' ? icon : item.type === 'score' ? null : src.unitImage || null;
   const weaponImage = item.type === 'activation' || item.type === 'result' ? src.weaponImage || null : null;
@@ -75,16 +76,18 @@ export function buildLogInput(item, src, tpl) {
     statusText: item.statusText || '',
     unitImage: mainImage,
     weaponImage,
-    accentColor: item.type === 'action' && src.action ? src.action.accentColor || null : null
+    accentColor: item.type === 'action' && src.action ? actionAccent(src.action) : null
   };
   return { data, cfg };
 }
 
 // Riga col nome della miniatura, nello stile della riga "miniatura" del template Attivazione (senza immagini).
-export async function renderNameSticker(name, activationTpl) {
+// `color` = colore del team (null = colore della riga del template).
+export async function renderNameSticker(name, activationTpl, color = null) {
   const cfg = structuredClone((activationTpl && activationTpl.config) || {});
   const unitLine = (cfg.lines || []).find((l) => l.source === 'unit');
-  cfg.lines = [unitLine || { source: 'unit', font: 'Bebas Neue', size: 96, minSize: 56, color: '#FFFFFF', stroke: { width: 6, color: '#000000' }, shadow: true, upper: true, align: 'center' }];
+  const line = unitLine || { source: 'unit', font: 'Bebas Neue', size: 96, minSize: 56, color: '#FFFFFF', stroke: { width: 6, color: '#000000' }, shadow: true, upper: true, align: 'center' };
+  cfg.lines = [color ? { ...line, color } : line];
   cfg.image = { ...(cfg.image || {}), show: false };
   cfg.weaponImage = { ...(cfg.weaponImage || {}), show: false };
   return renderSticker({ unitName: name }, cfg);
@@ -92,25 +95,27 @@ export async function renderNameSticker(name, activationTpl) {
 
 // Sticker di un'azione dal log: se la miniatura e' nota e `nameTpl` e' dato, nome e azione escono in UN solo sticker
 // (nome sopra). Vale anche per le azioni PNG importate: il PNG non viene toccato, e' solo disegnato sotto il nome.
-export async function withNameAbove(item, blob, nameTpl, name = item.unitName) {
+export async function withNameAbove(item, blob, nameTpl, name = item.unitName, color = null) {
   if (item.type !== 'action' || !name || !String(name).trim() || !nameTpl) return blob;
-  return stackStickers(await renderNameSticker(name, nameTpl), blob);
+  return stackStickers(await renderNameSticker(name, nameTpl, color), blob);
 }
 
-export async function renderLogItem(item, src, tpl, { nameTpl = null } = {}) {
+// colors = LS.teamNameColors(match, item) oppure null (colori del template).
+export async function renderLogItem(item, src, tpl, { nameTpl = null, colors = null } = {}) {
   let blob;
   if (isPngItem(item, src)) blob = src.actionImage;
   else {
     if (!tpl) throw new Error('Nessun template disponibile');
-    const { data, cfg } = buildLogInput(item, src, tpl);
+    const { data, cfg } = buildLogInput(item, src, tpl, colors);
     blob = await renderSticker(data, cfg);
   }
-  return withNameAbove(item, blob, nameTpl);
+  return withNameAbove(item, blob, nameTpl, item.unitName, colors ? colors.unit : null);
 }
 
 // Genera gli sticker dei tipi scelti, nell'ordine del log, e li mette in coda (chiave m<partita>-e<evento>: rigenerare
 // sostituisce). onProgress(done, total); shouldStop() = true interrompe (quelli gia' in coda restano).
-export async function generateForMatch(matchId, types, { onProgress, shouldStop } = {}) {
+// teamColors (predefinito true): nomi col colore del team della partita.
+export async function generateForMatch(matchId, types, { onProgress, shouldStop, teamColors = true } = {}) {
   const m = await loadMatch(matchId, types);
   if (!m) throw new Error('Partita non trovata');
   const tpls = {};
@@ -121,7 +126,8 @@ export async function generateForMatch(matchId, types, { onProgress, shouldStop 
     if (shouldStop && shouldStop()) { res.stopped = true; break; }
     try {
       const src = await resolveSource(item);
-      const blob = await renderLogItem(item, src, tpls[item.templateKind], { nameTpl });
+      const colors = teamColors ? LS.teamNameColors(m.match, item) : null;
+      const blob = await renderLogItem(item, src, tpls[item.templateKind], { nameTpl, colors });
       await D.queueAdd({ key: `m${matchId}-e${item.id}`, name: LS.itemFilename(m.match, item), label: `${item.seq}. ${LS.itemLabel(item)}`, blob });
       res.done++;
     } catch (err) {

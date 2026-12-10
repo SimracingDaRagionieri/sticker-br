@@ -7,7 +7,7 @@ import * as D from '../db.js';
 import { renderSticker, normalizeConfig } from '../render.js';
 import { toast, parseHash, canGoBack } from '../app.js';
 import { esc, menuSheet, confirmSheet, formSheet } from '../ui.js';
-import { isPngAction } from '../stickerinput.js';
+import { isPngAction, actionAccent, DEFAULT_ACTION_ACCENT } from '../stickerinput.js';
 import { importFont, removeFont, familyFromFilename, fontFamilies, BUILTIN_FONTS } from '../fonts.js';
 import {
   SAMPLE, SOURCE_LABELS, sourcesFor, newLine, getAt, setAt, moveItem, groupsFor, LINE_CONTROLS, hex6
@@ -208,7 +208,7 @@ function placeholderBlob(w, h, label, hue) {
 // Dati di esempio: l'ultimo recente del tipo (nomi e immagini veri; immagini di esempio dove mancano), altrimenti nomi di esempio.
 async function pickSample(kind) {
   const base = SAMPLE[kind];
-  const sample = { data: { ...base, accentColor: null, unitImage: null, weaponImage: null }, from: null };
+  const sample = { data: { ...base, accentColor: kind === 'action' ? DEFAULT_ACTION_ACCENT : null, unitImage: null, weaponImage: null }, from: null };
   // Risultato (Passo 11): sempre nomi e testi di esempio (i recenti non hanno risultati), con immagini di esempio.
   if (kind === 'result') {
     sample.data.unitImage = await placeholderBlob(400, 300, 'IMG', 210);
@@ -223,7 +223,7 @@ async function pickSample(kind) {
         if (!src.action || isPngAction(src)) continue;
         sample.data.actionName = (src.action.label && src.action.label.trim()) || src.action.name;
         sample.data.unitImage = src.actionImage || null;
-        sample.data.accentColor = src.action.accentColor || null;
+        sample.data.accentColor = actionAccent(src.action);
         sample.from = sample.data.actionName;
       } else {
         if (!src.unit) continue;

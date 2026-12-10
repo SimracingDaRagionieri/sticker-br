@@ -126,5 +126,23 @@ check(SAMPLE.result.targetName && SAMPLE.result.damageLeftText && SAMPLE.result.
 eq(newLine('result').source, 'damageLeft', 'nuova riga di un template Risultato');
 eq(newLine('activation').source, 'text', 'nuova riga degli altri tipi invariata');
 
+// ---------- colori dei team sui nomi (10/12/2026) ----------
+{
+  const blu = ML.TEAM_COLORS.find((c) => c.key === 'blu').hex, ara = ML.TEAM_COLORS.find((c) => c.key === 'arancione').hex;
+  const verde = ML.TEAM_COLORS.find((c) => c.key === 'verde').hex;
+  eq([a1.unitSide, ac1.unitSide, r1.unitSide, r1.targetSide, s1.targetSide, s2.targetSide], [1, 1, 1, 0, 0, 1], 'lati di attaccante e bersaglio');
+  eq(LS.teamNameColors(match, a1), { unit: ara, target: null }, 'attivazione lato 2: arancione (predefinito)');
+  eq(LS.teamNameColors(match, ac2), { unit: blu, target: null }, 'azione lato 1: blu (predefinito)');
+  eq(LS.teamNameColors(match, r1), { unit: ara, target: blu }, 'risultato: attaccante e bersaglio col proprio colore');
+  eq(LS.teamNameColors(match, s2).target, ara, 'punti: colore del lato');
+  const m2 = { ...match, sides: [{ ...match.sides[0], color: 'verde' }, { ...match.sides[1], color: 'arancione' }] };
+  eq(LS.teamNameColors(m2, r1), { unit: ara, target: verde }, 'colori scelti nella partita (es. orchi verdi, vespid arancioni)');
+  const cfg = { lines: [{ source: 'unit', color: '#FFFFFF' }, { source: 'weapon', color: '#E8B04A' }, { source: 'action', color: '#FFFFFF' }, { source: 'faction', color: '#111111' }, { source: 'target', color: '#FFFFFF' }, { source: 'damageLeft', color: '#E8B04A' }] };
+  const out = LS.applyNameColors(structuredClone(cfg), { unit: verde, target: ara });
+  eq(out.lines.map((l) => l.color), [verde, '#E8B04A', '#FFFFFF', verde, ara, '#E8B04A'], 'solo nomi (miniatura, fazione, bersaglio) colorati; azione, arma e danni invariati');
+  eq(LS.applyNameColors(structuredClone(cfg), null), cfg, 'senza colori: template invariato');
+  eq(LS.applyNameColors(structuredClone(cfg), { unit: null, target: null }), cfg, 'lato sconosciuto: template invariato');
+}
+
 console.log(fails ? `\n${fails} controlli falliti` : '\nTutti i controlli passati');
 process.exit(fails ? 1 : 0);

@@ -10,6 +10,12 @@
 
 import { renderSticker } from './render.js';
 
+// Bordo delle azioni disegnate (10/12/2026): senza colore scelto il bordo e' arancione; 'none' = nessun bordo.
+export const DEFAULT_ACTION_ACCENT = '#fb8c00';
+export const actionAccent = (a) => (!a || a.accentColor === 'none' ? null : a.accentColor || DEFAULT_ACTION_ACCENT);
+// Pallino colorato negli elenchi: il colore del bordo effettivo (nessuno per i PNG importati).
+export const actionDot = (a) => (!a || a.mode === 'png' ? null : actionAccent(a));
+
 // Testo scritto sullo sticker di un'azione: testo a schermo facoltativo, altrimenti il nome.
 export const actionText = (a) => (a ? ((a.label && String(a.label).trim()) || a.name || '') : '');
 
@@ -29,7 +35,7 @@ export function buildStickerInput(src, tpl) {
     factionName: src.faction ? src.faction.name : '',
     unitImage: src.action ? icon : src.unitImage || null,
     weaponImage: src.weaponImage || null,
-    accentColor: src.action ? src.action.accentColor || null : null
+    accentColor: src.action ? actionAccent(src.action) : null
   };
   return { data, cfg };
 }

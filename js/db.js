@@ -674,6 +674,7 @@ export async function addFaction(gameId, name) {
 // Colore accento: stringa '#rrggbb' oppure null (nessun colore). Campo senza indice.
 function cleanColor(color) {
   const c = String(color ?? '').trim();
+  if (c === 'none') return 'none'; // azioni: nessun bordo (senza colore il bordo e' arancione)
   return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null;
 }
 

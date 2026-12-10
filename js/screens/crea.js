@@ -8,7 +8,7 @@
 
 import * as D from '../db.js';
 import { createLiveIndex, searchIndex, normalize } from '../search.js';
-import { renderStickerFor, stickerNameParts, isPngAction } from '../stickerinput.js';
+import { renderStickerFor, stickerNameParts, isPngAction, actionDot } from '../stickerinput.js';
 import { stickerFilename } from '../export.js';
 import { saveSticker, savedText } from '../folder.js';
 import { toast, parseHash, canGoBack } from '../app.js';
@@ -354,7 +354,7 @@ async function preferitiTab(index) {
     ${combos.length ? `<h2>Combinazioni</h2><p class="meta stk-hint">Tocco: apre l'Anteprima · tocco lungo: salva subito.</p>${stickerGridHTML(combos)}` : ''}
     ${list('Miniature', favUnits.map((e) => resultRow('unit', e.id, { thumb: thumbHTML(e.imageId), name: e.name, meta: e.factionName })))}
     ${list('Armi', favWeapons.map((e) => resultRow('weapon', e.id, { thumb: thumbHTML(e.imageId), name: e.name, meta: e.unitNames[0] ? e.unitNames[0] + (e.unitNames.length > 1 ? ` +${e.unitNames.length - 1}` : '') : e.factionName })))}
-    ${list('Azioni', favActions.map((e) => resultRow('action', e.id, { dot: e.accentColor, name: e.name, meta: e.gameName })))}`;
+    ${list('Azioni', favActions.map((e) => resultRow('action', e.id, { dot: actionDot(e), name: e.name, meta: e.gameName })))}`;
   return {
     html,
     wire(root) {
@@ -430,7 +430,7 @@ function resultsView(index) {
       name: e.via.unitName ? `${e.name} · ${e.via.unitName}` : e.name,
       meta: [e.via.extra > 0 ? `+${e.via.extra} ${e.via.extra === 1 ? 'altra miniatura' : 'altre miniature'}` : '', e.factionName, multi ? e.gameName : ''].filter(Boolean).join(' · ') })).join('')}</ul>${more(res.more.weapons)}` : '',
     res.actions.length ? `<h2>Azioni</h2><ul class="list">${res.actions.map((e) => resultRow('action', e.id, {
-      dot: e.accentColor, name: e.name, meta: multi ? e.gameName : '' })).join('')}</ul>${more(res.more.actions)}` : ''
+      dot: actionDot(e), name: e.name, meta: multi ? e.gameName : '' })).join('')}</ul>${more(res.more.actions)}` : ''
   ].join('');
   const empty = !res.units.length && !res.weapons.length && !res.actions.length;
   return { html: empty ? emptyHTML(`Nessun risultato per «${ui.q.trim()}».`) : html, wire() {} };

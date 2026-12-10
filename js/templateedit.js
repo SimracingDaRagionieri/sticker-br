@@ -85,7 +85,7 @@ export function groupsFor(kind) {
       R('plate.opacity', 'Opacità', 0, 100, 1, { scale: 100, suffix: ' %' }),
       R('plate.radius', 'Angoli arrotondati', 0, 100, 1, { suffix: ' px' }),
       R('plate.padding', 'Spazio interno', 0, 100, 1, { suffix: ' px' }),
-      B('plate.border', 'Bordo' + (act ? ' (spento: se l\'azione ha un colore, è il bordo)' : ''))
+      B('plate.border', 'Bordo' + (act ? ' (spento: colore dell\'azione, arancione se non ne ha)' : ''))
     ] },
     { id: 'image', title: act ? 'Icona azione' : res ? 'Immagine bersaglio' : 'Immagine miniatura', controls: [
       T('image.show', act ? 'Mostra l\'icona (partenza: in Anteprima si può spegnere)' : 'Mostra l\'immagine (partenza)'),

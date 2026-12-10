@@ -609,7 +609,8 @@ async function generateFlow() {
     title: `Genera sticker della partita (${total} voci)`,
     submitLabel: 'Genera',
     fields: [{ name: 'types', label: 'Quali sticker', type: 'checks',
-      options: LS.STICKER_TYPES.map((t) => ({ value: t, label: `${LS.TYPE_LABELS[t]} (${counts[t]})`, checked: counts[t] > 0 })) }]
+      options: LS.STICKER_TYPES.map((t) => ({ value: t, label: `${LS.TYPE_LABELS[t]} (${counts[t]})`, checked: counts[t] > 0 })) },
+      { name: 'opts', label: 'Opzioni', type: 'checks', options: [{ value: 'team', label: 'Nomi col colore del team', checked: true }] }]
   });
   if (!v) return;
   const types = v.types.filter((t) => counts[t] > 0);
@@ -626,6 +627,7 @@ async function generateFlow() {
   try {
     res = await generateForMatch(S.id, types, {
       shouldStop: () => stop,
+      teamColors: (v.opts || []).includes('team'),
       onProgress: (d, t) => {
         const st = sheet.querySelector('[data-gen-status]');
         if (st) st.textContent = `${d} / ${t}`;

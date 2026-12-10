@@ -1,6 +1,7 @@
 // Prove delle parti pure del Passo 8 (js/actionfiles.js): nomi dai file, firma PNG, piano di importazione.
 //   node tests/actions-test.mjs
 import { nameFromFile, isPngBytes, planImport } from '../js/actionfiles.js';
+import { actionAccent, actionDot, DEFAULT_ACTION_ACCENT } from '../js/stickerinput.js';
 
 let fails = 0;
 const check = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) fails++; };
@@ -28,6 +29,15 @@ const plan = planImport(
 eq(plan.fresh.map((x) => x.name), ['Dash', 'Charge'], 'nuove');
 eq(plan.replace.map((x) => [x.item.name, x.existing.id]), [['FALL  BACK', 5]], 'da sostituire (senza badare a maiuscole e spazi)');
 eq(plan.dupInBatch.map((x) => x.name), [' dash '], 'doppione nella selezione saltato');
+
+// Bordo delle azioni (10/12/2026): arancione di default, colore scelto se c'e', 'none' = nessun bordo.
+eq(DEFAULT_ACTION_ACCENT, '#fb8c00', 'arancione predefinito = "Arancione" del menu colori');
+eq(actionAccent({ accentColor: null }), '#fb8c00', 'azione senza colore: bordo arancione');
+eq(actionAccent({ accentColor: '#43a047' }), '#43a047', 'colore scelto: vince');
+eq(actionAccent({ accentColor: 'none' }), null, 'nessun bordo');
+eq(actionAccent(null), null, 'nessuna azione');
+eq(actionDot({ mode: 'png', accentColor: null }), null, 'PNG importato: nessun pallino');
+eq(actionDot({ mode: 'generated', accentColor: null }), '#fb8c00', 'pallino = bordo effettivo');
 
 console.log(fails ? `\n${fails} controlli falliti` : '\nTutti i controlli passati');
 process.exit(fails ? 1 : 0);
