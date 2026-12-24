@@ -52,6 +52,9 @@ async function reload() {
   if (!st.match || S !== cur) return; // nel frattempo si e' lasciata la schermata (cleanup): niente da aggiornare
   if (S.game ? S.game.id !== st.match.gameId : st.match.gameId != null) S.game = st.match.gameId != null ? await D.getGame(st.match.gameId) : null;
   if (S !== cur) return;
+  const photosOn = await D.photosEnabled(st.match.gameId);
+  if (S !== cur) return;
+  S.photosOn = photosOn;
   S.match = st.match; S.units = st.units; S.events = st.events; S.rep = st.rep;
   if (S.cursor != null) S.cursor = Math.min(S.cursor, S.events.length);
 }
@@ -215,7 +218,7 @@ function rosterHTML(here) {
   return `<h2>Rosa</h2>${blocks.join('')}`;
 }
 
-const photoCount = (ev) => Object.values(ev.photos || {}).filter((x) => x != null).length;
+const photoCount = (ev) => (!S.photosOn ? 0 : Object.values(ev.photos || {}).filter((x) => x != null).length);
 
 function cronHTML() {
   const { events, rep } = S;
@@ -494,7 +497,7 @@ async function eventMenu(i) {
     items.push({ label: 'Crea sticker', run: () => { location.hash = `#/anteprima?match=${S.id}&ev=${ev.id}`; } });
   }
   // Foto prima/dopo e testo per l'animazione (Passo 19): solo sulle azioni.
-  if (ev.type === 'action' && ev.id != null) {
+  if (S.photosOn && ev.type === 'action' && ev.id != null) {
     items.push({ label: 'Foto e animazione…', run: () => run(() => photoSheet({ match: S.match, events: S.events, units: S.units, eventId: ev.id,
       title: ML.describeEvent(S.events, i, S.rep, S.units, describeOpts()) })) });
   }
@@ -698,6 +701,11 @@ async function matchMenu() {
     isDone()
       ? { label: 'Riapri la partita', run: () => run(async () => { await D.endMatch(S.id, false); }) }
       : { label: 'Termina la partita', run: () => run(async () => { await D.endMatch(S.id, true); }) },
+    { label: `${S.photosOn ? 'Disattiva' : 'Riattiva'} foto e animazione per ${S.match.gameName || 'questo gioco'}`, run: () => run(async () => {
+      const on = !S.photosOn;
+      await D.setPhotosEnabled(S.match.gameId, on);
+      toast(on ? 'Foto e animazione riattivate' : 'Foto e animazione disattivate: le foto già fatte restano');
+    }) },
     { label: 'Copia riepilogo', run: () => run(showSummary) },
     { label: 'Esporta PDF…', run: () => run(exportPdfFlow) },
     { label: 'Genera sticker della partita…', run: () => run(generateFlow) },

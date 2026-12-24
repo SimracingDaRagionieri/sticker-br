@@ -1268,6 +1268,15 @@ async function deletePhotosOf(events) {
   if (ids.length) await db.images.bulkDelete(ids);
 }
 
+// Interruttore per gioco: settings.photosOff = [gameId]. Nasconde soltanto, foto e testi restano.
+export async function photosEnabled(gameId) {
+  return !(await getSetting('photosOff', [])).includes(gameId ?? null);
+}
+export async function setPhotosEnabled(gameId, on) {
+  const off = (await getSetting('photosOff', [])).filter((x) => x !== (gameId ?? null));
+  await setSetting('photosOff', on ? off : [...off, gameId ?? null]);
+}
+
 export const getMatchEvent = (id) => db.matchEvents.get(id);
 
 export async function getEventPhotos(ev) {

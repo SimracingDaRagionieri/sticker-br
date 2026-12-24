@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova dell'interfaccia del Passo 19 (foto prima/dopo e "Anima") in Chrome headless, service worker bloccato.
+"""Prova dell'interfaccia del Passo 19 (foto prima/dopo per l'animazione) in Chrome headless, service worker bloccato.
 
   python3 tests/ui-foto-test.py [cartella_screenshot]
 
@@ -106,7 +106,7 @@ with sync_playwright() as pw:
     check(page.locator('.sheet-menu button', has_text='Foto').count() == 0, 'attivazione: niente foto')
     page.locator('.sheet-cancel').click()
     open_sheet(2)
-    check(page.locator('[data-animate]').is_disabled() and page.locator('[data-save]').is_disabled(), 'senza foto: Anima e Salva spenti')
+    check(page.locator('[data-share]').is_disabled() and page.locator('[data-save]').is_disabled(), 'senza foto: Condividi e Salva spenti')
 
     print('2) due foto, testo e condivisione')
     add_photo(page, 'before', png(2400, 1350, .1))
@@ -120,15 +120,20 @@ with sync_playwright() as pw:
     im = images(page)
     check(len(im) == 2 and all(i == {'w': 1920, 'h': 1080, 't': 'image/jpeg', 'thumb': True} for i in im), f'foto ridotte a 1920 px: {im}')
     page.screenshot(path=f'{SHOTS}/01-foto-reposition.png')
-    page.locator('[data-animate]').click()
+    page.locator('[data-share]').click()
     page.wait_for_function('window.__shared.length === 1')
     sh = page.evaluate('window.__shared[0]')
     check([f[0] for f in sh['files']] == ['BR_Prova-Foto_003_1-prima.jpg', 'BR_Prova-Foto_003_2-dopo.jpg'], f'due file nell\'ordine: {sh["files"]}')
     check(sh['text'] == text and page.evaluate('window.__clip[0]') == text and sh['active'], 'testo condiviso e copiato, tocco ancora valido')
-    with page.expect_download() as d1:
-        page.locator('[data-save]').click()
-    check(d1.value.suggested_filename == 'BR_Prova-Foto_003_1-prima.jpg', 'Salva le foto: ' + d1.value.suggested_filename)
-    page.wait_for_timeout(700)
+    got = []
+    page.on('download', lambda d: got.append(d.suggested_filename))
+    page.locator('[data-save]').click()
+    page.wait_for_timeout(1500)
+    check(got == ['BR_Prova-Foto_003_1-prima.jpg', 'BR_Prova-Foto_003_2-dopo.jpg'], f'Salva: due file in Download {got}')
+    check(page.evaluate('window.__clip') == [text, text], 'Salva copia anche il testo')
+    check('testo copiato' in page.locator('body').inner_text(), 'avviso: foto salvate, testo copiato')
+    site = page.locator('[data-site]')
+    check(site.get_attribute('href') == 'https://higgsfield.ai/' and site.get_attribute('target') == '_blank', 'Apri Higgsfield in una scheda a parte')
 
     print('3) testo modificato, resta dopo la chiusura; Riscrivi testo')
     page.locator('[data-prompt]').fill('Testo mio')
@@ -151,6 +156,25 @@ with sync_playwright() as pw:
     check([i['w'] for i in images(page)] == [800], 'Cambia sostituisce, foto piccola non ingrandita')
     page.locator('.sheet-cancel').click()
     page.wait_for_selector('.sheet-backdrop', state='detached')
+
+    print('3b) interruttore per gioco: nasconde senza cancellare')
+    def toggle(label):
+        page.locator('[data-act="match-menu"]').click()
+        page.locator('.sheet-menu button', has_text=label).click()
+        page.wait_for_selector('.sheet-backdrop', state='detached')
+        page.wait_for_timeout(300)
+    n_ev = js(page, "async (m) => m.db.matchEvents.count()")
+    toggle('Disattiva foto e animazione per Kill Team')
+    check(page.locator('.lg-photos').count() == 0, 'disattivate: nessun segno nella cronologia')
+    page.locator('[data-ev="2"]').click()
+    page.wait_for_selector('.sheet-menu')
+    check(page.locator('.sheet-menu button').all_inner_texts() == ['Crea sticker', 'Modifica', 'Elimina'], 'menu della voce come prima')
+    page.locator('.sheet-cancel').click()
+    page.wait_for_selector('.sheet-backdrop', state='detached')
+    check(len(images(page)) == 1 and js(page, "async (m) => m.db.matchEvents.count()") == n_ev, 'foto e voci intatte')
+    check(js(page, "async (m) => { const g = (await m.listGames()).find((x) => x.name !== 'Kill Team'); return m.photosEnabled(g.id); }"), 'gli altri giochi restano attivi')
+    toggle('Riattiva foto e animazione per Kill Team')
+    check(page.locator('.lg-photos').count() == 1, 'riattivate: la foto ricompare')
 
     print('4) tiro, modifica della voce, backup ed eliminazione')
     open_sheet(3)

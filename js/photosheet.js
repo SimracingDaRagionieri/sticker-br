@@ -1,5 +1,6 @@
-// Pannello "Foto e animazione" di un'azione del log (Passo 19): foto Prima e Dopo, testo per l'animazione, "Anima"
-// (condivide foto e testo con l'app scelta nel menu di Android) e "Salva le foto" (per caricarle a mano, es. in Google Flow).
+// Pannello "Foto e animazione" di un'azione del log (Passo 19): foto Prima e Dopo, testo per l'animazione, "Salva
+// foto e copia testo" (per caricarle a mano su un sito: Higgsfield non ha un'app, quindi non sta nel menu Condividi) e
+// "Condividi…" (foto e testo a un'app scelta nel menu di Android, es. Gemini).
 
 import * as D from './db.js';
 import * as AP from './animprompt.js';
@@ -10,6 +11,7 @@ import { toast } from './app.js';
 
 const MAX_PHOTO = 1920; // lato lungo massimo: basta per un video e non riempie il backup
 const THUMB = 320;
+const ANIM_SITE = { name: 'Higgsfield', url: 'https://higgsfield.ai/' }; // quello che usa Manu
 
 function scaled(bmp, side) {
   const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
@@ -35,7 +37,7 @@ async function preparePhoto(file) {
 // La Promise si risolve alla chiusura del pannello.
 export async function photoSheet({ match, events, units, eventId, title }) {
   const seq = events.find((e) => e.id === eventId).seq;
-  let ev, photos; // photos[slot] = riga di images, letta prima del tocco su "Anima" (la condivisione vuole un tocco recente)
+  let ev, photos; // photos[slot] = riga di images, letta prima del tocco su "Condividi" (la condivisione vuole un tocco recente)
   const load = async () => {
     ev = await D.getMatchEvent(eventId);
     photos = await D.getEventPhotos(ev);
@@ -52,12 +54,13 @@ export async function photoSheet({ match, events, units, eventId, title }) {
       <div class="ph-grid" data-slots></div>
       <label class="ph-label" for="ph-text">Testo per l'animazione</label>
       <textarea id="ph-text" class="copy-area ph-text" rows="7" data-prompt></textarea>
-      <button type="button" class="primary ph-main" data-animate>Anima…</button>
-      <p class="meta">Scegli Gemini nel menu Condividi. Il testo viene anche copiato: se nell'app non compare, incollalo.</p>
+      <button type="button" class="ph-auto" data-auto>Riscrivi testo</button>
+      <button type="button" class="primary ph-main" data-save>Salva foto e copia testo</button>
       <div class="row">
-        <button type="button" data-save>Salva le foto</button>
-        <button type="button" data-auto>Riscrivi testo</button>
+        <a class="btn btn-link" href="${ANIM_SITE.url}" target="_blank" rel="noopener" data-site>Apri ${ANIM_SITE.name}</a>
+        <button type="button" data-share>Condividi…</button>
       </div>
+      <p class="meta">Su ${ANIM_SITE.name} carica Prima come fotogramma iniziale e Dopo come finale (le trovi in Download), poi incolla il testo. Condividi serve per le app, come Gemini.</p>
       <button type="button" class="sheet-cancel" data-cancel>Chiudi</button>`, {
       onClose: () => { freeUrls(); keepText().catch((err) => console.error(err)).finally(resolve); }
     });
@@ -76,7 +79,7 @@ export async function photoSheet({ match, events, units, eventId, title }) {
       }).join('');
       area.value = ev.animText || autoText();
       const none = !photos.before && !photos.after;
-      sheet.querySelector('[data-animate]').disabled = none;
+      sheet.querySelector('[data-share]').disabled = none;
       sheet.querySelector('[data-save]').disabled = none;
     };
     const guard = async (fn) => {
@@ -94,6 +97,9 @@ export async function photoSheet({ match, events, units, eventId, title }) {
       ev.animText = next;
       await D.setEventAnimText(eventId, ev.animText);
     };
+    const copyText = async () => {
+      try { await navigator.clipboard.writeText(area.value.trim()); return true; } catch (err) { console.warn('Testo non copiato', err); return false; }
+    };
     const files = () => AP.PHOTO_SLOTS.map((s, i) => [photos[s], logStickerFilename(match.name, seq, [`${i + 1}-${AP.SLOT_LABELS[s].toLowerCase()}`]).replace(/\.png$/, '.jpg')])
       .filter(([p]) => p);
 
@@ -109,17 +115,18 @@ export async function photoSheet({ match, events, units, eventId, title }) {
       } else if (b.dataset.drop) guard(() => change(b.dataset.drop, null));
       else if ('auto' in b.dataset) guard(async () => { area.value = autoText(); await keepText(); });
       else if ('save' in b.dataset) guard(async () => {
+        const copied = await copyText();
         const list = files();
         for (let i = 0; i < list.length; i++) {
           if (i) await new Promise((r) => setTimeout(r, 400));
           saveBlob(list[i][0].blob, list[i][1]);
         }
-        toast(list.length > 1 ? 'Foto salvate in Download' : 'Foto salvata in Download');
+        toast(`${list.length > 1 ? 'Foto salvate' : 'Foto salvata'} in Download${copied ? ', testo copiato' : '. Testo non copiato: copialo a mano'}`);
       });
-      else if ('animate' in b.dataset) guard(async () => {
+      else if ('share' in b.dataset) guard(async () => {
         const text = area.value.trim();
         const list = files();
-        try { await navigator.clipboard.writeText(text); } catch (err) { console.warn('Testo non copiato', err); }
+        await copyText(); // l'app che riceve puo' ignorare il testo: cosi' si incolla
         const r = await shareBlobs(list.map(([p]) => p.blob), list.map(([, n]) => n), { text });
         if (r === 'saved') toast('Condivisione non disponibile: foto salvate in Download');
       });
