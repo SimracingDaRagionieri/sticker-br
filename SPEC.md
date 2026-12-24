@@ -5,7 +5,8 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 ## Stato di avanzamento (aggiornato al 24/12/2026)
 
 - 24/12/2026, CACHE_VERSION 'v30' (risposta di Manu: Kill Team va lasciato com'era): "Foto e animazione…" (Passo 19) parte SPENTO per Kill Team, anche su chi aveva gia' la v29. Si riaccende dal menu ⋮ della partita (`settings.photosOn` = elenco di gameId). Foto e testi gia' salvati restano nel database e ricompaiono riaccendendo. Restano toccabili le "Ultime voci". 40k e The Old World non cambiano.
-- PASSO 21, prima parte (Tavolo a 3 tocchi e foto della galleria abbinate con l'ora dello scatto, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v31'. Dettaglio nella sezione "Passo 21" in fondo. Prove in `tests/moments-test.mjs` e `tests/ui-scatta-test.py`. Seconda parte da fare: pacchetto numerato, cartelli di fine round, testo per l'IA.
+- PASSO 22 (Pacchetto per il video, scaletta e testo per l'IA, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v32'. Dettaglio nella sezione "Passo 22" in fondo.
+- PASSO 21, prima parte (Tavolo a 3 tocchi e foto della galleria abbinate con l'ora dello scatto, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v31'. Dettaglio nella sezione "Passo 21" in fondo. Prove in `tests/moments-test.mjs` e `tests/ui-scatta-test.py`.
 - PASSO 20 ("Scatta": foto e appunto insieme per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v29'. Dettaglio nella sezione "Passo 20" in fondo. Test nuovi: `node tests/moments-test.mjs`, `python3 tests/ui-scatta-test.py`.
 - 24/12/2026, CACHE_VERSION 'v28' (richiesta di Vando): nel Tavolo del Log le "Ultime voci" si toccano e aprono lo stesso menu della Cronologia, compreso "Foto e animazione…". Prove in `tests/ui-foto-test.py`.
 - PASSO 19 (Foto prima/dopo per l'animazione, PROVA della partita guidata) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v27' (v26: solo Condividi; v27: percorso per Higgsfield). Dettaglio nella sezione "Passo 19" in fondo. Test nuovi: `node tests/animprompt-test.mjs`, `python3 tests/ui-foto-test.py`. Il resto della partita guidata si progetta dopo la prova di Manu.
@@ -642,7 +643,7 @@ VERIFICA SUL TELEFONO (Passo 20):
 3. "Passa il turno", poi "Dalla galleria" con piu' foto.
 4. Momenti > "Da completare": completa, poi "Copia riepilogo" e "Genera sticker…".
 
-### Passo 21 – Tre tocchi al tavolo e foto abbinate con l'ora (PRIMA PARTE FATTA, da provare sul telefono)
+### Passo 21 – Tre tocchi al tavolo e foto abbinate con l'ora (FATTO, da provare sul telefono)
 
 Richiesta di Vando (24/12/2026): Manu fa le foto FUORI dall'app; al tavolo si segnano solo i fatti, il resto lo rimette insieme l'app. Vale solo per 40k e The Old World: Kill Team non cambia.
 
@@ -658,3 +659,16 @@ VERIFICA SUL TELEFONO (Passo 21):
 1. Tre momenti con i 3 tocchi e una foto per ognuno con la fotocamera normale.
 2. "Foto della partita…" > sceglierle tutte: la riga "Ora dello scatto trovata in N foto su N" e le ore sono giuste?
 3. Spostare una foto, "Va bene così", controllare in Momenti.
+
+### Passo 22 – Pacchetto per il video (FATTO, da provare sul telefono)
+
+Seconda parte della proposta approvata da Vando il 24/12/2026. Momenti > "Per il video" (`js/report.js` puro, `renderPack` in `js/logsource.js`).
+
+- "Pacchetto per il video…": foto, sticker, cartelli di fine round e scaletta (.txt), a scelta con le spunte. Un numero solo per tutti (`BR_<partita>_<nnn>_R<round>_...`), nell'ordine della partita e indipendente dalle spunte. Si salvano uno alla volta, in ordine, nella cartella scelta o in Download.
+- Cartelli: "Fine round N" ("Risultato finale" sull'ultimo se la partita e' terminata), punti totali e perdite di quel round, coi colori dei team e lo stile del template "Risultato".
+- "Copia scaletta": un blocco per turno, coi numeri delle foto. "Copia per l'IA": istruzioni (solo i fatti segnati, niente invenzioni) + scaletta; nessuna chiamata a servizi esterni.
+- Limiti: foto a max 1920 px; Chrome puo' chiedere il permesso per i download multipli; InShot e Higgsfield restano a mano; rigenerare il pacchetto dopo una modifica puo' cambiare i numeri.
+
+VERIFICA SUL TELEFONO (Passo 22):
+1. Momenti > "Pacchetto per il video…" > "Salva tutto": arrivano tutti i file? In InShot si vedono in ordine?
+2. "Copia per l'IA", incollare in ChatGPT/Gemini: il copione rispetta i fatti?

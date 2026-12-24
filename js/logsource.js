@@ -7,6 +7,7 @@
 import * as D from './db.js';
 import * as LS from './logsticker.js';
 import { renderSticker, stackStickers } from './render.js';
+import { cardConfig } from './report.js';
 import { actionText, isPngAction, actionAccent } from './stickerinput.js';
 
 // Stato della partita + voci da stickerare per i tipi scelti (tutti se `types` manca).
@@ -111,6 +112,26 @@ export async function renderLogItem(item, src, tpl, { nameTpl = null, colors = n
     blob = await renderSticker(data, cfg);
   }
   return withNameAbove(item, blob, nameTpl, item.unitName, colors ? colors.unit : null);
+}
+
+// Disegna o legge i file del pacchetto per il video (Passo 22). files = report.packItems(...) gia' filtrati.
+// Restituisce { items: [{ blob, name }], failed, stopped }.
+export async function renderPack(match, files, { onProgress, shouldStop } = {}) {
+  const tpl = { result: await D.getDefaultTemplate('result'), action: await D.getDefaultTemplate('action'), activation: await D.getDefaultTemplate('activation') };
+  const out = { items: [], failed: 0, stopped: false };
+  for (const [i, f] of files.entries()) {
+    if (shouldStop && shouldStop()) { out.stopped = true; break; }
+    try {
+      let blob;
+      if (f.kind === 'photo') { const row = await D.getImage(f.imageId); blob = row && row.blob; }
+      else if (f.kind === 'card') blob = await renderSticker({}, cardConfig(f.card, match, structuredClone((tpl.result && tpl.result.config) || {})));
+      else blob = await renderLogItem(f.item, await resolveSource(f.item), tpl[f.item.templateKind], { nameTpl: tpl.activation, colors: LS.teamNameColors(match, f.item) });
+      if (!blob) throw new Error('File mancante');
+      out.items.push({ blob, name: f.name });
+    } catch (err) { console.error('Pacchetto: file non creato', f.name, err); out.failed++; }
+    if (onProgress) onProgress(i + 1, files.length);
+  }
+  return out;
 }
 
 // Genera gli sticker dei tipi scelti, nell'ordine del log, e li mette in coda (chiave m<partita>-e<evento>: rigenerare

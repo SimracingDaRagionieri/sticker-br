@@ -6,7 +6,9 @@ import * as ML from '../matchlog.js';
 import { toast } from '../app.js';
 import { esc, menuSheet, confirmSheet, formSheet, pickSheet, keypadSheet, textSheet, openSheet, closeSheet } from '../ui.js';
 import * as LS from '../logsticker.js';
-import { generateForMatch } from '../logsource.js';
+import { generateForMatch, renderPack } from '../logsource.js';
+import * as RP from '../report.js';
+import { saveStickers, savedText } from '../folder.js';
 import { buildLogPdf } from '../logexport.js';
 import { saveBlob, shareBlobs, logPdfFilename, fmtBytes } from '../export.js';
 import { queueButtonHTML, bindQueueButton } from './coda.js';
@@ -485,6 +487,9 @@ function momentsHTML() {
     <div class="chips"><button type="button" class="chip" data-act="show-all" aria-pressed="${!S.todoOnly}">Tutti (${all.length})</button>
       <button type="button" class="chip" data-act="show-todo" aria-pressed="${S.todoOnly}">Da completare (${nTodo})</button></div>
     ${list.length ? out.join('') : '<p class="empty">Niente da completare.</p>'}
+    <h2>Per il video</h2>
+    <button type="button" class="primary ph-main" data-act="pack">Pacchetto per il video…</button>
+    <div class="row"><button type="button" data-act="outline">Copia scaletta</button><button type="button" data-act="ai-text">Copia per l'IA</button></div>
     <div class="row"><button type="button" data-act="summary">Copia riepilogo</button><button type="button" data-act="generate">Genera sticker…</button></div>`;
 }
 
@@ -667,6 +672,9 @@ function onClick(e) {
     'quick-swap': async () => { S.q = { swap: !S.q.swap, unit: S.q.target, target: S.q.unit }; },
     'quick-kind': () => D.updateMatch(S.id, { resultKind: quickKind() === 'wounds' ? 'models' : 'wounds' }),
     'quick-note': quickNote,
+    pack: packFlow,
+    outline: async () => { textSheet({ title: 'Scaletta del racconto', text: RP.outline(S.match, S.units, S.events, S.rep) }); },
+    'ai-text': async () => { textSheet({ title: 'Testo per l\'IA', text: RP.aiPrompt(S.match, S.units, S.events, S.rep) }); },
     'photos-all': placeAll,
     'photos-save': savePhotos,
     'photos-cancel': async () => {
@@ -1071,6 +1079,30 @@ async function generateFlow() {
     <div class="row"><button type="button" data-close>Chiudi</button><button type="button" class="primary" data-open-queue>Apri la coda</button></div>`);
   done.querySelector('[data-close]').addEventListener('click', closeSheet);
   done.querySelector('[data-open-queue]').addEventListener('click', () => { closeSheet(); location.hash = '#/coda'; });
+}
+
+// Pacchetto per il video (Passo 22): foto, sticker, cartelli e scaletta con un numero solo, nell'ordine della partita.
+async function packFlow() {
+  const files = RP.packItems(S.match, S.units, S.events, S.rep);
+  const count = (k) => files.filter((f) => f.kind === k).length;
+  const kinds = [['photo', 'Foto'], ['sticker', 'Sticker'], ['card', 'Cartelli di fine round']].filter(([k]) => count(k));
+  const v = await formSheet({ title: 'Pacchetto per il video', submitLabel: 'Salva tutto', fields: [{ name: 'k', label: 'Tutto numerato nell\'ordine della partita', type: 'checks',
+    options: [...kinds.map(([k, l]) => ({ value: k, label: `${l} (${count(k)})`, checked: true })), { value: 'text', label: 'Scaletta (file di testo)', checked: true }] }] });
+  if (!v || !v.k.length) return;
+  const want = files.filter((f) => v.k.includes(f.kind));
+  let stop = false;
+  const sheet = openSheet(`<h3 class="sheet-title">Preparo il pacchetto…</h3><p class="sheet-text" data-st></p><progress class="gen-bar" max="${want.length || 1}" value="0"></progress>
+    <div class="row"><button type="button" data-cancel>Interrompi</button></div>`, { onClose: () => { stop = true; } });
+  sheet.querySelector('[data-cancel]').addEventListener('click', closeSheet);
+  const step = (text, n) => { sheet.querySelector('[data-st]').textContent = text; sheet.querySelector('progress').value = n; };
+  const m = S.match, text = RP.outline(m, S.units, S.events, S.rep);
+  const r = await renderPack(m, want, { shouldStop: () => stop, onProgress: (d, t) => step(`${d} di ${t}`, d) });
+  if (r.stopped || stop) { toast('Interrotto: niente salvato'); return; }
+  if (v.k.includes('text')) r.items.push({ blob: new Blob([text], { type: 'text/plain' }), name: `${(files[0] ? files[0].name.split('_').slice(0, 2).join('_') : 'BR_partita')}_scaletta.txt` });
+  step('Salvo i file. Se Chrome chiede di scaricare più file, tocca Consenti.', want.length);
+  const saved = await saveStickers(r.items, { gapMs: 400 });
+  closeSheet();
+  toast(savedText(saved) + (r.failed ? `, ${r.failed} non riusciti` : ''));
 }
 
 async function matchMenu() {

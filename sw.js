@@ -1,5 +1,5 @@
 // Service worker cache-first. Incrementa CACHE_VERSION a ogni modifica ai file.
-const CACHE_VERSION = 'v31';
+const CACHE_VERSION = 'v32';
 const CACHE_NAME = 'sbr-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -28,6 +28,7 @@ const ASSETS = [
   './js/crop.js',
   './js/animprompt.js',
   './js/photomatch.js',
+  './js/report.js',
   './js/photosheet.js',
   './js/moments.js',
   './js/momentsheet.js',

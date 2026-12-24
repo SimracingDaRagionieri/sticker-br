@@ -3,6 +3,7 @@ import * as MO from '../js/moments.js';
 import * as ML from '../js/matchlog.js';
 import * as LS from '../js/logsticker.js';
 import { buildPrompt } from '../js/animprompt.js';
+import * as RP from '../js/report.js';
 import * as PM from '../js/photomatch.js';
 import { exifJpeg } from './exifjpeg.mjs';
 
@@ -67,5 +68,23 @@ check(al.kind === 'new' && al.afterId === 3 && al.phase === 'shoot' && pre.after
 check(PM.matchPhotos([{ t: T(15, 0) }], log.map((e) => ({ ...e, at: null })), lr.derived)[0] === null, 'partita ricostruita (voci senza ora): si sceglie a mano');
 check(PM.segments(log, lr.derived).map((x) => `${x.turn}/${x.active}/${x.lastId}`).join() === '0/null/,1/0/3,1/1/5'.replace('null/,', 'null/null,'), 'turni della partita');
 check(PM.freeSlot({}) === 'before' && PM.freeSlot({ before: 1 }) === 'after' && PM.freeSlot({ before: 1, after: 2, x1: 3 }) === 'x2', 'posto libero per una foto in piu\'');
+
+// Pacchetto per il video (Passo 22)
+const rev = [
+  mo(1, { photos: { before: 5 }, data: { phase: null, done: false } }), { id: 2, type: 'turn-start', data: { initiative: { side: 0 } } },
+  mo(3, { unitRef: 1, targetRef: 2, note: 'Tiri incredibili', photos: { x10: 13, x2: 12, x1: 11, after: 8, before: 7 }, data: { result: { models: 5 } } }),
+  { id: 4, type: 'score', side: 0, data: { points: 10 } }, { id: 5, type: 'player-turn', side: 1 }, mo(6, {}),
+  { id: 7, type: 'turn-start', data: { initiative: { side: 0 } } }, mo(8, { unitRef: 1, targetRef: 3, data: { phase: 'fight', result: { destroyed: true } } })
+];
+const rm = { name: 'Prova', gameName: 'Warhammer 40,000', status: 'done', sides: [{ player: 'Manu', factionName: 'Blu' }, { player: 'Luca' }] };
+const rr = ML.replay(units, rev);
+const pk = RP.packItems(rm, units, rev, rr);
+check(pk.map((f) => f.kind[0]).join('') === 'ppppppsscsc' && pk.every((f, i) => f.n === i + 1 && f.name.startsWith(`BR_Prova_${String(i + 1).padStart(3, '0')}_`)), 'pacchetto: un numero solo, nell\'ordine della partita');
+check(pk.filter((f) => f.kind === 'photo').map((f) => f.imageId).join() === '5,7,8,11,12,13' && pk[0].name === 'BR_Prova_001_inizio_foto.jpg', 'foto del momento in ordine');
+const cd = RP.roundCards(rm, units, rev, rr);
+check(cd.length === 2 && cd[0].sides[0].points === 10 && cd[0].sides[1].models === 5 && RP.cardTitle(cd[0]) === 'Fine round 1' && RP.cardTitle(cd[1]) === 'Risultato finale' && RP.lossText(cd[1].sides[1]) === 'Persi: Warboss', 'cartelli: punti e perdite del round');
+const ol = RP.outline(rm, units, rev, rr);
+for (const t of ['PRIMA DELLA PARTITA\n- foto da raccontare [foto 001]', 'ROUND 1, TURNO DI MANU', 'Tiro: Intercessors contro Boyz, 5 modelli persi. «Tiri incredibili» [foto 002, 003, 004, 005, 006]', 'FINE ROUND 1: Manu 10, Luca 0 (persi: 5 modelli)', 'RISULTATO FINALE: Manu 10, Luca 0 (persi: Warboss)']) check(ol.includes(t), 'scaletta: ' + t.replace('\n', ' '));
+check(RP.aiPrompt(rm, units, rev, rr).endsWith(ol) && /Non inventare/.test(RP.aiPrompt(rm, units, rev, rr)), 'testo per l\'IA: istruzioni e scaletta');
 console.log(fails ? `\n${fails} falliti` : '\nTutti i controlli passati');
 process.exit(fails ? 1 : 0);

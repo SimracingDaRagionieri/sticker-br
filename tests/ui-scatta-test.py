@@ -385,6 +385,36 @@ with sync_playwright() as pw:
     shoot('[data-shot="gallery"]', pics[:3])
     page.wait_for_timeout(1500)
     check(page.locator('[data-view="foto"]').count() == 0 and len(moments(m2)) == 8, 'stesse foto scelte di nuovo: nessun doppione')
+
+    print('9) pacchetto per il video')
+    js(page, "async (m, id) => { await m.addMatchEvent(id, { type: 'score', side: 0, data: { points: 10 } }); await m.endMatch(id); }", m2)
+    page.goto(BASE + '#/log')
+    page.wait_for_selector('h1')
+    go(m2, '&v=mom')
+    page.locator('[data-act="outline"]').click()
+    t = page.locator('[data-copy-area]').input_value()
+    check('RISULTATO FINALE: Manu 10, Luca 0' in t and '[foto 001]' in t, 'scaletta')
+    page.locator('.sheet [data-cancel]').click()
+    page.locator('[data-act="ai-text"]').click()
+    check('copione parlato' in page.locator('[data-copy-area]').input_value(), 'testo per l\'IA')
+    page.locator('.sheet [data-cancel]').click()
+    page.evaluate('scrollTo(0, document.body.scrollHeight)')
+    page.screenshot(path=f'{SHOTS}/09-per-il-video.png')
+    got = []
+    page.on('download', lambda d: got.append(d))
+    page.locator('[data-act="pack"]').click()
+    page.wait_for_selector('.sheet .check')
+    page.screenshot(path=f'{SHOTS}/10-pacchetto.png')
+    page.locator('.sheet [type="submit"]').click()
+    page.wait_for_function("(document.querySelector('.sheet [data-st]') || {}).textContent?.includes('Salvo i file')", timeout=20000)
+    page.wait_for_selector('.sheet-backdrop', state='detached', timeout=30000)
+    page.wait_for_timeout(500)
+    names = [d.suggested_filename for d in got]
+    want = js(page, "async (m, id) => { const R = await import('./js/report.js'); const s = await m.getMatchState(id); return R.packItems(s.match, s.units, s.events, s.rep).map((f) => f.name); }", m2)
+    check(names[:-1] == want and names[-1] == 'BR_Veloce_scaletta.txt' and sum('_foto' in n for n in names) == 8, f'{len(names)} file salvati in ordine')
+    for d in got:
+        if 'finale' in d.suggested_filename or 'Guerrieri_mod5' in d.suggested_filename:
+            d.save_as(f'{SHOTS}/{d.suggested_filename}')
     check(not errors, f'nessun errore in console: {errors[:3]}')
     browser.close()
 
