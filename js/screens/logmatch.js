@@ -14,11 +14,13 @@ import { photoSheet, preparePhoto } from '../photosheet.js';
 import { pickImage, pickImages } from '../crop.js';
 import * as MO from '../moments.js';
 import { momentSheet } from '../momentsheet.js';
+import * as PM from '../photomatch.js';
 
 let S = null; // stato della schermata aperta
 const thumbs = new Map(); // id immagine -> URL della miniatura (Momenti); liberati uscendo dalla schermata
 
 export function cleanup() {
+  dropPending();
   S = null;
   thumbs.forEach((u) => URL.revokeObjectURL(u));
   thumbs.clear();
@@ -45,7 +47,7 @@ export async function renderMatch(el, id, query) {
   const match = await D.getMatch(id);
   if (!match) { el.innerHTML = '<p class="empty">Partita non trovata.</p><p><a href="#/log">Torna al Log</a></p>'; return; }
   const game = match.gameId != null ? await D.getGame(match.gameId) : null;
-  S = { el, id, game, view: ['cron', 'mom'].includes(query.get('v')) ? query.get('v') : 'tavolo', todoOnly: false, cursor: null, inserted: 0, busy: false, match, units: [], events: [], rep: null };
+  S = { el, id, game, view: ['cron', 'mom'].includes(query.get('v')) ? query.get('v') : 'tavolo', todoOnly: false, cursor: null, inserted: 0, busy: false, q: { swap: false, unit: null, target: null }, ph: null, match, units: [], events: [], rep: null };
   el.addEventListener('click', onClick);
   await reload();
   draw();
@@ -67,7 +69,7 @@ async function reload() {
   S.photosOn = photosOn;
   S.gamePhases = gamePhases;
   S.phases = momentsOn ? gamePhases : null;
-  if (!S.phases && S.view === 'mom') S.view = 'tavolo';
+  if (!S.phases && ['mom', 'foto'].includes(S.view)) S.view = 'tavolo';
   S.match = st.match; S.units = st.units; S.events = st.events; S.rep = st.rep;
   if (S.cursor != null) S.cursor = Math.min(S.cursor, S.events.length);
 }
@@ -141,7 +143,7 @@ function draw() {
   const iniLine = S.phases ? (here.active != null ? `turno di ${esc(sideName(here.active))}` : '') : ini ? `Iniziativa: ${esc(ML.initiativeText(ini, sideName))}` : '';
   const warns = S.rep.warnings.length;
   applyTeamColors();
-  const body = S.view === 'cron' ? cronHTML() : S.view === 'mom' ? momentsHTML() : tableHTML(here);
+  const body = S.view === 'cron' ? cronHTML() : S.view === 'mom' ? momentsHTML() : S.view === 'foto' && S.ph ? photosHTML() : tableHTML(here);
   const nTodo = S.events.filter(MO.isTodo).length;
 
   S.el.innerHTML = `
@@ -162,6 +164,7 @@ function draw() {
     <div class="chips lg-tabs">
       <button type="button" class="chip" data-view="tavolo" aria-pressed="${S.view === 'tavolo'}">Tavolo</button>
       ${S.phases ? `<button type="button" class="chip" data-view="mom" aria-pressed="${S.view === 'mom'}">Momenti${nTodo ? ` (${nTodo})` : ''}</button>` : ''}
+      ${S.ph ? `<button type="button" class="chip" data-view="foto" aria-pressed="${S.view === 'foto'}">Foto (${S.ph.items.length})</button>` : ''}
       <button type="button" class="chip" data-view="cron" aria-pressed="${S.view === 'cron'}">Cronologia${warns ? ` ⚠ ${warns}` : ''}</button>
     </div>
     ${body}`;
@@ -184,8 +187,7 @@ function tableHTML(here) {
       <button type="button" data-act="incap-no" data-unit="${u.id}">No</button></div>`);
   }
   if (S.phases) {
-    if (!isDone()) parts.push(shotHTML(here));
-    parts.push(lastMomentsHTML());
+    parts.push(isDone() ? `<button type="button" class="mo-wide" data-shot="gallery">Foto della partita…</button>` : shotHTML(here));
     parts.push(rosterHTML(here));
     return parts.join('');
   }
@@ -221,11 +223,13 @@ function shotHTML(here) {
   const ph = phaseNow();
   return `<h2 class="mo-turn tm${here.active}">${esc(`${turnLabel()} ${here.turn} · turno di ${sideName(here.active)}`)}</h2>
     <div class="chips" data-phases>${S.phases.map((p) => `<button type="button" class="chip" data-phase="${p.key}" aria-pressed="${p.key === ph}">${esc(p.label)}</button>`).join('')}</div>
-    <button type="button" class="primary mo-shot" data-shot="camera">📷 Scatta</button>
+    ${quickHTML(here)}
+    ${lastMomentHTML()}
     <div class="lg-grid">
-      <button type="button" data-shot="gallery">Dalla galleria</button>
-      <button type="button" data-act="moment-note">Solo appunto</button>
       <button type="button" data-act="score">Punti</button>
+      <button type="button" data-act="moment-note">Solo appunto</button>
+      <button type="button" data-shot="gallery">Foto della partita…</button>
+      <button type="button" data-shot="camera">📷 Scatta</button>
       <button type="button" data-act="undo" ${undoDisabled() ? 'disabled' : ''}>Annulla ultima voce</button>
       <button type="button" class="mo-pass" data-act="pass">${roundOver(here) ? `Inizia il ${esc(turnLabel().toLowerCase())} ${here.turn + 1}` : `Passa il turno a ${esc(sideName(1 - here.active))}`}</button>
     </div>`;
@@ -234,22 +238,238 @@ function shotHTML(here) {
 function momentRow(ev) {
   const i = S.events.indexOf(ev);
   const { title, meta } = MO.momentLines(ev, unitName);
-  const img = ev.photos && (ev.photos.before ?? ev.photos.after);
+  const img = ev.photos && Object.values(ev.photos).find((x) => x != null);
   const side = sideOfEvent(i);
   return `<li><button type="button" class="mo-item${side != null ? ' tm' + side : ''}" data-moment="${ev.id}">
     <span class="mo-thumb"${img != null ? ` data-img="${img}"` : ''}>${img != null ? '' : '✎'}</span>
     <span class="mo-txt">${esc(title)}${MO.isTodo(ev) ? '<small class="mo-todo">Da completare</small>' : ''}${meta ? `<small>${esc(meta)}</small>` : ''}</span></button></li>`;
 }
 
-function lastMomentsHTML() {
+function lastMoment() {
   const end = S.cursor != null ? S.cursor : S.events.length;
-  const last = S.events.slice(0, end).filter((e) => e.type === 'moment').slice(-3).reverse();
-  return last.length ? `<h2>Ultimi momenti</h2><ul class="mo-list">${last.map(momentRow).join('')}</ul>` : '';
+  return S.events.slice(0, end).filter((e) => e.type === 'moment').pop();
+}
+
+function lastMomentHTML() {
+  const ev = lastMoment();
+  return ev ? `<div class="mo-label">Ultimo momento</div><ul class="mo-list">${momentRow(ev)}</ul>
+    <button type="button" class="mo-wide" data-act="quick-note">🎤 ${ev.note ? 'Modifica l\'appunto' : 'Aggiungi un appunto'}</button>` : '';
+}
+
+// ---------- registrazione in 3 tocchi (Passo 21): chi, contro chi, cosa succede ----------
+// La scelta fatta a meta' vive solo in S.q; si scrive nel log una volta sola, con l'ultimo tocco.
+
+const QUICK_NUMBERS = [0, 1, 2, 3, 4, 5, 6, 8, 10];
+const quickKind = () => (S.match.resultKind === 'wounds' ? 'wounds' : 'models');
+
+function quickHTML(here) {
+  const { q } = S;
+  const actor = q.swap ? 1 - here.active : here.active;
+  const alive = (id) => { const u = here.units.get(id); return u && !u.incapacitated ? u : null; };
+  if (!alive(q.unit)) q.unit = null;
+  if (!alive(q.target)) q.target = null;
+  const pick = (field, side, label, extra = '') => {
+    const list = [...here.units.values()].filter((u) => u.side === side && !u.incapacitated);
+    const sel = q[field] != null ? list.find((u) => u.id === q[field]) : null;
+    return `<div class="mo-label mo-chi"><span>${esc(label)} (${esc(sideName(side))})</span>${extra}</div>
+      <div class="mo-tiles tm${side}" data-tiles="${field}">${sel
+    ? `<button type="button" class="mo-tile on" data-quick="${field}" data-id="${sel.id}"><b>${esc(sel.name)}</b><small>cambia</small></button>`
+    : list.map((u) => `<button type="button" class="mo-tile" data-quick="${field}" data-id="${u.id}">${esc(u.name)}</button>`).join('')
+      + `<button type="button" class="mo-tile mo-plus" data-act="roster-many" data-side="${side}">+ Unità</button>`}</div>`;
+  };
+  const kind = quickKind();
+  let end;
+  if (q.target != null) {
+    end = `<div class="mo-label mo-chi"><span>${kind === 'wounds' ? 'Ferite' : 'Modelli persi'}: il tocco salva</span>
+        <button type="button" data-act="quick-kind">⇄ ${kind === 'wounds' ? 'Modelli' : 'Ferite'}</button></div>
+      <div class="mo-nums">${QUICK_NUMBERS.map((n) => `<button type="button" data-result="${n}">${n}</button>`).join('')}
+        <button type="button" data-result="other">Altro</button><button type="button" class="mo-dead" data-result="destroyed">Distrutta</button></div>`;
+  } else if (q.unit != null) {
+    end = `<button type="button" class="primary mo-wide" data-result="only">Salva «${esc(MO.phaseLabel(phaseNow()))}» senza bersaglio</button>`;
+  } else end = '';
+  return `<div data-quick-panel>${pick('unit', actor, 'Chi agisce', '<button type="button" data-act="quick-swap">⇄ Scambia</button>')}
+    ${pick('target', 1 - actor, 'Contro')}${end}</div>`;
+}
+
+async function quickSave(what) {
+  const { q } = S;
+  const kind = quickKind();
+  const at = isRebuild() ? null : Date.now(); // l'ora del tocco, non quella in cui si chiude il tastierino
+  let result = {};
+  if (what === 'destroyed') result = { destroyed: true };
+  else if (what !== 'only') {
+    let n = Number(what);
+    if (what === 'other') {
+      n = await keypadSheet({ title: kind === 'wounds' ? 'Ferite' : 'Modelli persi', sub: unitName(q.target), okLabel: 'Salva' });
+      if (n == null) return;
+    }
+    result = n ? { [kind]: n } : { none: true };
+  }
+  await add({ type: 'moment', unitRef: q.unit, targetRef: q.target, at, data: { phase: phaseNow(), result, done: true } });
+  S.q = { swap: q.swap, unit: null, target: null };
+  toast('Salvato');
+}
+
+async function quickNote() {
+  const ev = lastMoment();
+  if (!ev) return;
+  const v = await formSheet({ title: 'Appunto', fields: [{ name: 'note', label: 'Scrivi, o detta col microfono della tastiera', type: 'textarea', value: ev.note || '' }] });
+  if (v) await D.updateMatchEvent(ev.id, { note: String(v.note || '').trim() });
+}
+
+async function addMany(side) {
+  const v = await formSheet({ title: `Unità di ${sideName(side)}`, submitLabel: 'Aggiungi', fields: [{ name: 'names', label: 'Una per riga', type: 'textarea', rows: 7 }] });
+  if (!v) return;
+  for (const name of String(v.names || '').split('\n').map((s) => s.trim()).filter(Boolean)) await D.addMatchUnit(S.id, { side, name });
+}
+
+// La fase scelta si segna anche con l'ora: serve a mettere le foto nella fase giusta.
+const phaseChange = (phase) => D.updateMatch(S.id, { phase, ...(S.cursor == null && !isRebuild() ? { phaseLog: [...(S.match.phaseLog || []), { at: Date.now(), phase }] } : {}) });
+
+// ---------- foto della partita (Passo 21): lette dalla galleria, abbinate con l'ora dello scatto, confermate ----------
+// S.ph = { items: [{ img, url, t, src, dest }], onlySaved } vive in memoria finche' non si preme "Va bene così".
+
+function dropPending() {
+  if (S && S.ph) S.ph.items.forEach((x) => URL.revokeObjectURL(x.url));
+  if (S) S.ph = null;
+}
+
+async function galleryFlow() {
+  const cur = S;
+  const files = await pickImages();
+  if (!files.length || S !== cur) return;
+  let stop = false, bad = 0, dup = 0;
+  const items = S.ph ? S.ph.items : [];
+  const sheet = openSheet(`<h3 class="sheet-title">Leggo le foto…</h3><p class="sheet-text" data-st></p><progress class="gen-bar" max="${files.length}" value="0"></progress>
+    <div class="row"><button type="button" data-cancel>Interrompi</button></div>`, { onClose: () => { stop = true; } });
+  sheet.querySelector('[data-cancel]').addEventListener('click', closeSheet);
+  const have = await D.listPhotoKeys(S.id);
+  items.forEach((x) => have.add(x.img.srcKey));
+  const fresh = [];
+  for (const [i, f] of files.entries()) {
+    if (stop || S !== cur) break;
+    sheet.querySelector('[data-st]').textContent = `${i + 1} di ${files.length}`;
+    sheet.querySelector('progress').value = i;
+    try {
+      const { t, src } = await PM.shotTime(f);
+      const srcKey = `${src === 'exif' || src === 'name' ? t : f.name}:${f.size}`;
+      if (have.has(srcKey)) { dup++; continue; }
+      have.add(srcKey);
+      const img = { ...await preparePhoto(f), srcKey };
+      fresh.push({ img, t, src, dest: null, url: '' });
+    } catch (err) { console.warn(err); bad++; }
+  }
+  const cancelled = stop;
+  if (S !== cur) return;
+  closeSheet();
+  if (cancelled) { toast('Interrotto: nessuna foto aggiunta'); return; }
+  const dest = PM.matchPhotos(fresh, S.events, S.rep.derived, S.match.phaseLog || []);
+  fresh.forEach((x, i) => { x.dest = dest[i]; x.url = URL.createObjectURL(x.img.thumb); });
+  const all = [...items, ...fresh].sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
+  const say = [dup ? `${dup} già presenti` : '', bad ? `${bad} non leggibili` : ''].filter(Boolean).join(', ');
+  if (say) toast(`Foto saltate: ${say}`);
+  if (!all.length) return;
+  S.ph = { items: all };
+  setView('foto');
+}
+
+const segTitle = (s) => (s.turn ? `${turnLabel()} ${s.turn} · turno di ${sideName(s.active)}` : 'Prima dell\'inizio');
+const hhmm = (t) => (t == null ? 'senza ora' : new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }));
+
+function photosHTML() {
+  if (!S.ph) return '';
+  const { items } = S.ph;
+  const segs = PM.segments(S.events, S.rep.derived);
+  // voce eliminata mentre le foto aspettavano: la foto torna senza posto
+  const gone = (id) => id != null && !S.events.some((e) => e.id === id);
+  items.forEach((x) => { if (x.dest && (gone(x.dest.id) || gone(x.dest.afterId))) x.dest = null; });
+  const lost = items.filter((x) => !x.dest);
+  const used = items.filter((x) => x.dest && x.dest.kind !== 'skip');
+  const skipped = items.filter((x) => x.dest && x.dest.kind === 'skip');
+  const nTime = items.filter((x) => x.src === 'exif' || x.src === 'name').length;
+  const thumb = (x) => `<button type="button" class="mo-ph" data-photo="${items.indexOf(x)}" aria-label="Sposta la foto, ${hhmm(x.t)}"><img src="${x.url}" alt=""><small>${hhmm(x.t)}</small></button>`;
+  const card = (list, title, meta, cls = '') => `<li class="mo-card${cls}"><div class="mo-txt">${esc(title)}${meta ? `<small>${esc(meta)}</small>` : ''}</div><div class="mo-phs">${list.map(thumb).join('')}</div></li>`;
+  const out = [];
+  for (const s of segs) {
+    const rows = [];
+    const alone = (id) => { const l = used.filter((x) => x.dest.kind === 'new' && x.dest.afterId === id); if (l.length) rows.push(card(l, 'Foto senza un momento vicino', 'Entrano nel racconto a questo punto', ' mo-alone')); };
+    if (!s.turn) alone(null);
+    for (const id of s.ids) {
+      const ev = S.events.find((e) => e.id === id);
+      const l = used.filter((x) => x.dest.kind === 'moment' && x.dest.id === id);
+      if (l.length) { const m = MO.momentLines(ev, unitName); rows.push(card(l, m.title, m.meta)); }
+      alone(id);
+    }
+    if (rows.length) out.push(`<h2 class="lg-turn-h mo-turn${s.turn ? ' tm' + s.active : ''}">${esc(segTitle(s))}</h2><ul class="mo-list">${rows.join('')}</ul>`);
+  }
+  return `<p class="mo-sum"><b>${items.length} foto · ${used.filter((x) => x.dest.kind === 'moment').length} abbinate</b><br>
+      <small data-times>Ora dello scatto trovata in ${nTime} foto su ${items.length}. Tocca una foto per spostarla.</small></p>
+    ${lost.length ? `<h2 class="lg-turn-h">Senza posto (${lost.length})</h2><ul class="mo-list">${card(lost, 'Non so in che turno metterle', 'Manca l\'ora, o sono state fatte fuori dalla partita', ' mo-lost')}</ul>
+      <button type="button" class="mo-wide" data-act="photos-all">Mettile tutte in un turno…</button>` : ''}
+    ${out.join('')}
+    ${skipped.length ? `<h2 class="lg-turn-h">Da non usare (${skipped.length})</h2><ul class="mo-list">${card(skipped, 'Restano solo in galleria', '')}</ul>` : ''}
+    <button type="button" class="primary ph-main" data-act="photos-save">Va bene così</button>
+    <button type="button" class="mo-wide" data-act="photos-cancel">Annulla</button>`;
+}
+
+const segOption = (s, i) => ({ value: 's' + i, side: s.active, label: segTitle(s), sub: 'foto da sola in questo turno' });
+const segDest = (s) => ({ kind: 'new', afterId: s.lastId, phase: null });
+
+async function movePhoto(i) {
+  const x = S.ph && S.ph.items[i];
+  if (!x) return;
+  const segs = PM.segments(S.events, S.rep.derived);
+  const options = [{ value: 'skip', label: 'Non usare questa foto' }];
+  segs.forEach((s, k) => {
+    options.push(segOption(s, k));
+    for (const id of s.ids) {
+      const ev = S.events.find((e) => e.id === id);
+      if (ev.type !== 'moment') continue;
+      const m = MO.momentLines(ev, unitName);
+      options.push({ value: 'm' + id, side: s.active, label: `→ ${m.title}`, sub: [m.meta, ev.at ? hhmm(ev.at) : ''].filter(Boolean).join(' · ') });
+    }
+  });
+  const v = await pickSheet({ title: `Dove va la foto (${hhmm(x.t)})?`, options });
+  if (v == null) return;
+  x.dest = v === 'skip' ? { kind: 'skip' } : v[0] === 's' ? segDest(segs[Number(v.slice(1))]) : { kind: 'moment', id: Number(v.slice(1)) };
+}
+
+async function placeAll() {
+  const segs = PM.segments(S.events, S.rep.derived);
+  const v = await pickSheet({ title: 'In che turno?', options: segs.map(segOption) });
+  if (v != null) S.ph.items.filter((x) => !x.dest).forEach((x) => { x.dest = segDest(segs[Number(v.slice(1))]); });
+}
+
+async function savePhotos() {
+  const lost = S.ph.items.filter((x) => !x.dest).length;
+  if (lost && !await confirmSheet({ title: `${lost} foto senza posto`, lines: ['Se continui restano fuori dalla partita (in galleria ci sono sempre).'], confirmLabel: 'Continua senza' })) return;
+  const cur = S;
+  const todo = S.ph.items.filter((x) => x.dest && x.dest.kind !== 'skip');
+  const tail = new Map(); // dopo quale voce -> ultima voce nuova inserita li': piu' foto nello stesso punto restano in ordine
+  for (const x of todo) {
+    let id = x.dest.id;
+    if (x.dest.kind === 'new') {
+      const events = await D.listMatchEvents(cur.id);
+      const after = tail.get(x.dest.afterId) ?? x.dest.afterId;
+      const pos = after == null ? 0 : events.findIndex((e) => e.id === after) + 1;
+      id = await D.addMatchEvent(cur.id, { type: 'moment', at: x.t ?? (pos ? events[pos - 1].at : null) ?? undefined, data: { phase: x.dest.phase, result: {}, done: false } }, pos);
+      tail.set(x.dest.afterId, id);
+    }
+    const ev = await D.getMatchEvent(id);
+    if (!ev) continue; // momento eliminato nel frattempo
+    await D.setEventPhoto(id, PM.freeSlot(ev.photos), x.img);
+    x.dest = { kind: 'skip' }; // gia' salvata: se qualcosa va storto piu' avanti non si ripete
+  }
+  if (S !== cur) return;
+  dropPending();
+  S.view = 'mom';
+  history.replaceState(null, '', `#/log?m=${S.id}&v=mom`);
+  toast(`${todo.length} foto salvate nella partita`);
 }
 
 function momentsHTML() {
   const all = S.events.filter((e) => e.type === 'moment');
-  if (!all.length) return '<p class="empty">Nessun momento. Nel Tavolo premi «Scatta» o «Solo appunto».</p>';
+  if (!all.length) return '<p class="empty">Nessun momento. Nel Tavolo tocca chi agisce, contro chi e cosa succede.</p><button type="button" class="mo-wide" data-shot="gallery">Foto della partita…</button>';
   const nTodo = all.filter(MO.isTodo).length;
   const list = S.todoOnly ? all.filter(MO.isTodo) : all;
   const out = [];
@@ -261,7 +481,8 @@ function momentsHTML() {
     out.push(momentRow(ev));
   }
   if (head) out.push('</ul>');
-  return `<div class="chips"><button type="button" class="chip" data-act="show-all" aria-pressed="${!S.todoOnly}">Tutti (${all.length})</button>
+  return `<button type="button" class="mo-wide mo-first" data-shot="gallery">Foto della partita…</button>
+    <div class="chips"><button type="button" class="chip" data-act="show-all" aria-pressed="${!S.todoOnly}">Tutti (${all.length})</button>
       <button type="button" class="chip" data-act="show-todo" aria-pressed="${S.todoOnly}">Da completare (${nTodo})</button></div>
     ${list.length ? out.join('') : '<p class="empty">Niente da completare.</p>'}
     <div class="row"><button type="button" data-act="summary">Copia riepilogo</button><button type="button" data-act="generate">Genera sticker…</button></div>`;
@@ -278,7 +499,8 @@ async function fillThumbs() {
 }
 
 async function startFlow(side) {
-  await D.updateMatch(S.id, { phase: S.phases[0].key });
+  await phaseChange(S.phases[0].key);
+  S.q = { swap: false, unit: null, target: null };
   await add({ type: 'turn-start', data: { initiative: { side, how: 'other', rolls: [], text: '' } } });
 }
 
@@ -287,28 +509,23 @@ async function passFlow() {
   if (roundOver(here)) await startFlow(here.firstSide);
   else {
     await add({ type: 'player-turn', side: 1 - here.active });
-    await D.updateMatch(S.id, { phase: S.phases[0].key });
+    await phaseChange(S.phases[0].key);
+    S.q = { swap: false, unit: null, target: null };
   }
 }
 
 const newMoment = (extra = {}) => add({ type: 'moment', data: { phase: phaseNow(), result: {}, done: false }, ...extra });
 
 // La scelta del file sta fuori da `run`: se Android non avvisa che e' stata annullata, il tavolo non resta bloccato.
-async function shotFlow(camera) {
+async function shotFlow() {
   const cur = S;
-  const files = camera ? [await pickImage({ camera: true })].filter(Boolean) : await pickImages();
-  if (!files.length || S !== cur) return;
-  files.sort((a, b) => a.lastModified - b.lastModified);
+  const file = await pickImage({ camera: true });
+  if (!file || S !== cur) return;
   await run(async () => {
-    let id = null, n = 0;
-    for (const f of files) {
-      const img = await preparePhoto(f);
-      id = await newMoment(camera ? {} : { at: f.lastModified });
-      await D.setEventPhoto(id, 'before', img);
-      n++;
-    }
-    if (n === 1) await openMoment(id, 'Salva e torna a scattare');
-    else toast(`${n} foto aggiunte: completale in Momenti`);
+    const img = await preparePhoto(file);
+    const id = await newMoment();
+    await D.setEventPhoto(id, 'before', img);
+    await openMoment(id, 'Salva e torna a scattare');
   });
 }
 
@@ -375,7 +592,7 @@ function rosterHTML(here) {
         </button></li>`).join('')}</ul>` : `<p class="empty">Rosa vuota. Aggiungi ${S.phases ? 'le unità con i tasti qui sotto' : 'gli operativi con «+ Dalla squadra» o «+ A mano»'}.</p>`}
       <div class="row">
         <button type="button" data-act="roster-faction" data-side="${side}">+ Dalla ${esc(((S.game && S.game.labels && S.game.labels.faction) || 'fazione')).toLowerCase()}</button>
-        <button type="button" data-act="roster-manual" data-side="${side}">+ A mano</button>
+        <button type="button" data-act="${S.phases ? 'roster-many' : 'roster-manual'}" data-side="${side}">${S.phases ? '+ Elenco a mano' : '+ A mano'}</button>
       </div>
     </div>`;
   });
@@ -418,9 +635,15 @@ function onClick(e) {
   const view = e.target.closest('[data-view]');
   if (view) { setView(view.dataset.view); return; }
   const shot = e.target.closest('[data-shot]');
-  if (shot) { shotFlow(shot.dataset.shot === 'camera').catch((err) => { console.error(err); toast('Errore: ' + err.message); }); return; }
+  if (shot) { (shot.dataset.shot === 'camera' ? shotFlow() : galleryFlow()).catch((err) => { console.error(err); toast('Errore: ' + err.message); }); return; }
   const ph = e.target.closest('[data-phase]');
-  if (ph) { run(() => D.updateMatch(S.id, { phase: ph.dataset.phase })); return; }
+  if (ph) { run(() => phaseChange(ph.dataset.phase)); return; }
+  const qk = e.target.closest('[data-quick]');
+  if (qk) { const id = Number(qk.dataset.id), f = qk.dataset.quick; S.q[f] = S.q[f] === id ? null : id; draw(); return; }
+  const res = e.target.closest('[data-result]');
+  if (res) { run(() => quickSave(res.dataset.result)); return; }
+  const pho = e.target.closest('[data-photo]');
+  if (pho) { run(() => movePhoto(Number(pho.dataset.photo))); return; }
   const mo = e.target.closest('[data-moment]');
   if (mo) { run(() => openMoment(Number(mo.dataset.moment))); return; }
   const um = e.target.closest('[data-unit-menu]');
@@ -441,6 +664,15 @@ function onClick(e) {
     start: () => startFlow(side),
     pass: passFlow,
     'moment-note': noteMomentFlow,
+    'quick-swap': async () => { S.q = { swap: !S.q.swap, unit: S.q.target, target: S.q.unit }; },
+    'quick-kind': () => D.updateMatch(S.id, { resultKind: quickKind() === 'wounds' ? 'models' : 'wounds' }),
+    'quick-note': quickNote,
+    'photos-all': placeAll,
+    'photos-save': savePhotos,
+    'photos-cancel': async () => {
+      if (await confirmSheet({ title: 'Lasciare le foto fuori?', lines: ['In galleria restano. Puoi sceglierle di nuovo quando vuoi.'], confirmLabel: 'Lascia fuori' })) { dropPending(); S.view = 'mom'; }
+    },
+    'roster-many': () => addMany(side),
     'show-all': async () => { S.todoOnly = false; },
     'show-todo': async () => { S.todoOnly = true; },
     generate: generateFlow,

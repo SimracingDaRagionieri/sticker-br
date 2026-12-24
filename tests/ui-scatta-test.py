@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Prova dell'interfaccia del Passo 20 ("Scatta" per 40k e The Old World) in Chrome headless, service worker bloccato.
+"""Prova dell'interfaccia dei Passi 20 e 21 (Tavolo a 3 tocchi, "Scatta" e foto della partita per 40k e The Old World) in Chrome headless, service worker bloccato.
 
   python3 tests/ui-scatta-test.py [cartella_screenshot]
 
 La fotocamera vera non si puo' provare qui: si controlla che il selettore la chieda (capture) e gli si passa una foto finta.
 """
+import base64
+import datetime
 import http.server
 import os
 import socketserver
@@ -58,6 +60,24 @@ def png(w, h, x):
 
 def photo(i=0):
     return {'name': f'foto{i}.png', 'mimeType': 'image/png', 'buffer': png(1600, 1200, .2 + .2 * i)}
+
+
+def exif_app1(ms):
+    """Blocco EXIF con DateTimeOriginal (ora locale), come lo scrive la fotocamera."""
+    date = datetime.datetime.fromtimestamp(ms / 1000).strftime('%Y:%m:%d %H:%M:%S').encode() + b'\x00'
+    entry = lambda tag, typ, n, v: struct.pack('<HHHIII', 1, tag, typ, n, v, 0)
+    tiff = b'II*\x00\x08\x00\x00\x00' + entry(0x8769, 4, 1, 26) + entry(0x9003, 2, 20, 44) + date
+    body = b'Exif\x00\x00' + tiff
+    return b'\xff\xe1' + struct.pack('>H', len(body) + 2) + body
+
+
+def camera_photo(page, i, ms):
+    """JPEG vero disegnato dal browser, con l'ora dello scatto; il nome e' quello anonimo del selettore di Android."""
+    b64 = page.evaluate("""(i) => { const c = document.createElement('canvas'); c.width = 1600; c.height = 1200; const g = c.getContext('2d');
+      g.fillStyle = '#3c5a3c'; g.fillRect(0, 0, 1600, 1200); g.fillStyle = `hsl(${i * 47}, 70%, 50%)`; g.fillRect(200 + i * 120, 400, 220, 420);
+      return c.toDataURL('image/jpeg', .8).split(',')[1]; }""", i)
+    raw = base64.b64decode(b64)
+    return {'name': f'100000{i}.jpg', 'mimeType': 'image/jpeg', 'buffer': raw[:2] + (exif_app1(ms) if ms else b'') + raw[2:]}
 
 
 with sync_playwright() as pw:
@@ -147,8 +167,15 @@ with sync_playwright() as pw:
     check(not moments()[1]['data']['done'] and moments()[1]['unitRef'], 'Completa dopo tiene foto e quanto gia\' segnato')
     got = shoot('[data-shot="gallery"]', [photo(0), photo(1), photo(2)])
     check(got == (None, True), f'galleria: scelta multipla, niente fotocamera: {got}')
+    page.wait_for_selector('[data-act="photos-all"]')
+    check('in 0 foto su 3' in page.locator('[data-times]').inner_text() and len(moments()) == 2, 'foto senza ora: senza posto, niente salvato')
+    page.locator('[data-act="photos-all"]').click()
+    page.locator('.sheet .pick', has_text='Round 1').click()
+    page.wait_for_selector('[data-act="photos-all"]', state='detached')
+    page.locator('[data-act="photos-save"]').click()
     page.wait_for_function("document.querySelector('[data-view=mom]').textContent.includes('(4)')")
-    check(len(moments()) == 5, 'tre foto insieme = tre momenti da completare')
+    check(len(moments()) == 5, 'tutte nel turno scelto = tre momenti da completare')
+    page.locator('[data-view="tavolo"]').click()
     page.locator('[data-act="moment-note"]').click()
     page.wait_for_selector('.sheet [data-note]')
     page.locator('[data-end="later"]').click()
@@ -169,9 +196,9 @@ with sync_playwright() as pw:
     check(True, 'Passa il turno: tocca a Luca, si riparte da Comando')
     page.locator('[data-act="moment-note"]').click()
     page.wait_for_selector('.sheet [data-add]')
-    check('Luca' in page.locator('.mo-chi').inner_text(), 'Chi = unita\' di chi e\' di turno')
+    check('Luca' in page.locator('.sheet .mo-chi').inner_text(), 'Chi = unita\' di chi e\' di turno')
     page.locator('[data-swap]').click()
-    check('Manu' in page.locator('.mo-chi').inner_text(), 'Scambia: agisce l\'altro lato')
+    check('Manu' in page.locator('.sheet .mo-chi').inner_text(), 'Scambia: agisce l\'altro lato')
     page.locator('[data-add="target"]').click()
     page.locator('.mo-new input').fill('Trukk')
     page.locator('.mo-new button').click()
@@ -248,6 +275,116 @@ with sync_playwright() as pw:
     page.locator('.sheet [data-cancel]').click()
     closed()
     check(len(moments()) == 7, 'Annulla su una foto chiede conferma')
+
+    print('7) tre tocchi')
+    m2 = js(page, """async (m) => {
+      const g = (await m.listGames()).find((x) => /40/.test(x.name));
+      return m.createMatch({ gameId: g.id, name: 'Veloce', sides: [{ player: 'Manu' }, { player: 'Luca' }] });
+    }""")
+    go(m2)
+    page.locator('[data-act="start"][data-side="0"]').click()
+    page.wait_for_selector('[data-quick-panel]')
+    for side, names in ((0, 'Fanteria A\nFanteria B\n\nCarro\nEroe'), (1, 'Guerrieri\nCavalleria\nMostro\nCapo')):
+        page.locator(f'[data-quick-panel] [data-act="roster-many"][data-side="{side}"]').click()
+        page.locator('.sheet textarea').fill(names)
+        page.locator('.sheet [type="submit"]').click()
+        closed()
+    check(page.locator('[data-tiles="unit"] [data-quick]').count() == 4 and page.locator('[data-tiles="target"] [data-quick]').count() == 4, 'elenco di unita\' incollato, una per riga')
+    tile = lambda f, t: page.locator(f'[data-tiles="{f}"] [data-quick]', has_text=t)
+
+    def quick(a, b, res):
+        n = len(moments(m2))
+        if a:
+            tile('unit', a).click()
+        if b:
+            tile('target', b).click()
+        page.locator(f'[data-result="{res}"]').click()
+        if res != 'other':
+            page.wait_for_function("document.querySelectorAll('[data-quick-panel] .on').length === 0")
+            check(len(moments(m2)) == n + 1, f'salvato: {a} / {b} / {res}')
+
+    page.locator('[data-phase="move"]').click()
+    page.wait_for_selector('[data-phase="move"][aria-pressed="true"]')
+    quick('Eroe', None, 'only')
+    page.locator('[data-phase="shoot"]').click()
+    page.wait_for_selector('[data-phase="shoot"][aria-pressed="true"]')
+    page.evaluate('scrollTo(0, 0)')
+    page.screenshot(path=f'{SHOTS}/06-tre-tocchi-a.png')
+    tile('unit', 'Fanteria A').click()
+    tile('target', 'Guerrieri').click()
+    page.screenshot(path=f'{SHOTS}/07-tre-tocchi-b.png')
+    quick(None, None, '5')
+    page.locator('[data-act="quick-note"]').click()
+    page.locator('.sheet textarea').fill('Tiri incredibili')
+    page.locator('.sheet [type="submit"]').click()
+    closed()
+    quick('Carro', 'Mostro', 'other')
+    for k in '12':
+        page.locator(f'.keypad [data-key="{k}"]').click()
+    page.locator('.sheet [data-ok]').click()
+    closed()
+    tile('target', 'Mostro').click()
+    page.locator('[data-act="quick-kind"]').click()
+    page.wait_for_function("document.querySelector('[data-quick-panel]').textContent.includes('Ferite: il tocco salva')")
+    quick('Carro', None, '3')
+    quick('Carro', 'Capo', 'destroyed')
+    check(tile('target', 'Capo').count() == 0, 'unita\' distrutta: non si propone piu\'')
+    page.locator('[data-act="pass"]').click()
+    page.wait_for_function("document.querySelector('h2.mo-turn').textContent.includes('Luca')")
+    page.locator('[data-act="quick-swap"]').click()
+    page.wait_for_function("document.querySelector('.mo-chi').textContent.includes('Manu')")
+    quick('Fanteria B', 'Cavalleria', '0')
+    e = moments(m2)
+    r = [x['data']['result'] for x in e]
+    check([x['data']['phase'] for x in e] == ['move'] + ['shoot'] * 4 + ['command'] and r == [{}, {'models': 5}, {'models': 12}, {'wounds': 3}, {'destroyed': True}, {'none': True}], f'fasi ed esiti: {r}')
+    check(e[1]['note'] == 'Tiri incredibili' and all(x['data']['done'] and x['at'] for x in e), 'appunto sull\'ultimo momento, tutti completi e con l\'ora')
+    log = js(page, "async (m, id) => (await m.getMatch(id)).phaseLog.map((x) => x.phase)", m2)
+    check(log == ['command', 'move', 'shoot', 'command'], f'ore dei cambi di fase: {log}')
+
+    print('8) foto della partita, abbinate con l\'ora')
+    # la partita e' durata pochi secondi: si allargano le ore come in una partita vera (10 minuti tra una voce e l'altra)
+    base = js(page, """async (m, id) => {
+      const ev = await m.listMatchEvents(id), base = Math.floor(Date.now() / 1000) * 1000 - 3 * 3600e3;
+      for (const [i, e] of ev.entries()) await m.db.matchEvents.update(e.id, { at: base + i * 600e3 });
+      const M = 60e3; // turno 0', Eroe 10', Fanteria 20', Carro 30' 40' 50', turno di Luca 60', Fanteria B 70'
+      await m.db.matches.update(id, { phaseLog: [{ at: base, phase: 'command' }, { at: base + 5 * M, phase: 'move' }, { at: base + 14 * M, phase: 'shoot' }, { at: base + 60 * M, phase: 'command' }] });
+      return base;
+    }""", m2)
+    M = 60000
+    times = [-20 * M, 9 * M, 19 * M, 21 * M, 22 * M, 24.5 * M, 69 * M, 5000 * M, None]
+    pics = [camera_photo(page, i, None if t is None else base + t) for i, t in enumerate(times)]
+    page.goto(BASE + '#/log')  # cambia schermata: la partita si rilegge dal database
+    page.wait_for_selector('h1')
+    go(m2)
+    shoot('[data-shot="gallery"]', pics)
+    page.wait_for_selector('[data-act="photos-save"]')
+    check('9 foto · 5 abbinate' in page.locator('.mo-sum').inner_text() and 'in 8 foto su 9' in page.locator('[data-times]').inner_text(), page.locator('.mo-sum').inner_text())
+    card = lambda t: page.locator('.mo-card', has_text=t)
+    check(card('Fanteria A contro Guerrieri').locator('[data-photo]').count() == 3 and card('Eroe').locator('[data-photo]').count() == 1 and card('Fanteria B contro Cavalleria').locator('[data-photo]').count() == 1, 'ogni foto accanto al suo momento')
+    check(card('Non so in che turno').locator('[data-photo]').count() == 2 and page.locator('.mo-alone').count() == 2, 'senza posto e senza momento vicino')
+    page.wait_for_function("[...document.querySelectorAll('.mo-ph img')].every((i) => i.naturalWidth > 0)")
+    page.evaluate('scrollTo(0, 0)')
+    page.screenshot(path=f'{SHOTS}/08-foto-abbinate.png', full_page=True)
+    card('Non so in che turno').locator('[data-photo]').first.click()
+    page.locator('.sheet .pick', has_text='Carro contro Capo').click()
+    page.wait_for_function("document.querySelector('.mo-sum').textContent.includes('6 abbinate')")
+    card('Non so in che turno').locator('[data-photo]').first.click()
+    page.locator('.sheet .pick', has_text='Non usare').click()
+    page.wait_for_function("document.body.textContent.includes('Da non usare (1)')")
+    page.locator('[data-act="photos-save"]').click()
+    page.wait_for_selector('[data-view="mom"][aria-pressed="true"]')
+    e = moments(m2)
+    kinds = [(len(x.get('photos') or {}), x['data']['phase'], x['data']['done']) for x in e]
+    check(kinds == [(1, None, False), (1, 'move', True), (3, 'shoot', True), (1, 'shoot', False), (0, 'shoot', True), (0, 'shoot', True), (1, 'shoot', True), (1, 'command', True)], f'salvate nell\'ordine della partita: {kinds}')
+    page.wait_for_function("[...document.querySelectorAll('.mo-thumb img')].length === 6")
+    page.locator('.mo-item', has_text='Fanteria A contro Guerrieri').click()
+    page.wait_for_selector('.sheet [data-slot="x1"] img')
+    check(page.locator('.sheet .ph-img img').count() == 3, 'pannello del momento: anche la terza foto')
+    page.locator('.sheet [data-end="cancel"]').click()
+    closed()
+    shoot('[data-shot="gallery"]', pics[:3])
+    page.wait_for_timeout(1500)
+    check(page.locator('[data-view="foto"]').count() == 0 and len(moments(m2)) == 8, 'stesse foto scelte di nuovo: nessun doppione')
     check(not errors, f'nessun errore in console: {errors[:3]}')
     browser.close()
 

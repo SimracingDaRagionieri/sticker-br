@@ -78,7 +78,7 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
 
     function paintPhotos() {
       freeUrls();
-      sheet.querySelector('[data-slots]').innerHTML = SLOTS.map(([s, label]) => {
+      sheet.querySelector('[data-slots]').innerHTML = [...SLOTS, ...Object.keys(photos).filter((s) => /^x\d+$/.test(s)).map((s) => [s, 'Altra foto'])].map(([s, label]) => {
         const p = photos[s];
         if (p) {
           const u = URL.createObjectURL(p.thumb || p.blob);

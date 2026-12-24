@@ -5,6 +5,7 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 ## Stato di avanzamento (aggiornato al 24/12/2026)
 
 - 24/12/2026, CACHE_VERSION 'v30' (risposta di Manu: Kill Team va lasciato com'era): "Foto e animazione…" (Passo 19) parte SPENTO per Kill Team, anche su chi aveva gia' la v29. Si riaccende dal menu ⋮ della partita (`settings.photosOn` = elenco di gameId). Foto e testi gia' salvati restano nel database e ricompaiono riaccendendo. Restano toccabili le "Ultime voci". 40k e The Old World non cambiano.
+- PASSO 21, prima parte (Tavolo a 3 tocchi e foto della galleria abbinate con l'ora dello scatto, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v31'. Dettaglio nella sezione "Passo 21" in fondo. Prove in `tests/moments-test.mjs` e `tests/ui-scatta-test.py`. Seconda parte da fare: pacchetto numerato, cartelli di fine round, testo per l'IA.
 - PASSO 20 ("Scatta": foto e appunto insieme per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v29'. Dettaglio nella sezione "Passo 20" in fondo. Test nuovi: `node tests/moments-test.mjs`, `python3 tests/ui-scatta-test.py`.
 - 24/12/2026, CACHE_VERSION 'v28' (richiesta di Vando): nel Tavolo del Log le "Ultime voci" si toccano e aprono lo stesso menu della Cronologia, compreso "Foto e animazione…". Prove in `tests/ui-foto-test.py`.
 - PASSO 19 (Foto prima/dopo per l'animazione, PROVA della partita guidata) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v27' (v26: solo Condividi; v27: percorso per Higgsfield). Dettaglio nella sezione "Passo 19" in fondo. Test nuovi: `node tests/animprompt-test.mjs`, `python3 tests/ui-foto-test.py`. Il resto della partita guidata si progetta dopo la prova di Manu.
@@ -640,3 +641,20 @@ VERIFICA SUL TELEFONO (Passo 20):
 2. Segna chi, contro, modelli persi e un appunto a voce, "Salva e torna a scattare". Poi un altro scatto con "Completa dopo".
 3. "Passa il turno", poi "Dalla galleria" con piu' foto.
 4. Momenti > "Da completare": completa, poi "Copia riepilogo" e "Genera sticker…".
+
+### Passo 21 – Tre tocchi al tavolo e foto abbinate con l'ora (PRIMA PARTE FATTA, da provare sul telefono)
+
+Richiesta di Vando (24/12/2026): Manu fa le foto FUORI dall'app; al tavolo si segnano solo i fatti, il resto lo rimette insieme l'app. Vale solo per 40k e The Old World: Kill Team non cambia.
+
+- Tavolo: "Chi agisce" > "Contro" > numero (0-6, 8, 10, "Altro", "Distrutta"). L'ultimo tocco salva un `moment` completo, con l'ora. "⇄ Scambia" per reazioni e combattimenti nel turno avversario; "⇄ Ferite"/"⇄ Modelli" cambia cosa si conta (`matches.resultKind`); senza bersaglio c'e' "Salva «fase» senza bersaglio". Sotto, l'ultimo momento con "Aggiungi un appunto". "Scatta" (Passo 20) resta come tasto secondario.
+- Rosa: "+ Unità" / "+ Elenco a mano" = un'unita' per riga.
+- Fasi: ogni cambio si segna con l'ora in `matches.phaseLog = [{ at, phase }]` (solo in diretta, non in ricostruzione). Serve solo per le foto.
+- "Foto della partita…" (Tavolo e Momenti), `js/photomatch.js` (puro): ora dello scatto da EXIF DateTimeOriginal del file ORIGINALE (`preparePhoto` la perde), poi dal nome del file, poi dalla data del file se non e' di adesso. Foto entro 5 minuti da un momento = in quel momento (dopo la registrazione la distanza pesa 1,5; con cambio turno in mezzo 2); altrimenti momento nuovo "da completare" nel turno e nella fase di quell'ora; senza ora o a piu' di un'ora dalla partita = "Senza posto" (a mano, anche tutte insieme in un turno).
+- Schermata "Foto (n)": in memoria finche' non si preme "Va bene così"; tocco su una foto = spostarla o non usarla. `images.srcKey` evita i doppioni se si riscelgono le stesse foto.
+- Un momento puo' avere piu' di due foto: `photos = { before, after, x1, x2... }`; l'animazione usa le prime due.
+- Limiti: l'ora dello scatto va verificata sul telefono di Manu; le foto passate da WhatsApp non ce l'hanno; se si lascia la schermata prima di "Va bene così" l'abbinamento si rifa'; foto salvate nell'app a max 1920 px; partite in ricostruzione senza ore = foto a mano.
+
+VERIFICA SUL TELEFONO (Passo 21):
+1. Tre momenti con i 3 tocchi e una foto per ognuno con la fotocamera normale.
+2. "Foto della partita…" > sceglierle tutte: la riga "Ora dello scatto trovata in N foto su N" e le ore sono giuste?
+3. Spostare una foto, "Va bene così", controllare in Momenti.

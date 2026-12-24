@@ -355,7 +355,6 @@ button.ph-main { width: 100%; min-height: 56px; margin-top: 12px; font-size: 1.1
 .ph-main:disabled, [data-share]:disabled { opacity: .4; }
 /* Momenti di 40k e The Old World (Passo 20) */
 .mo-turn { margin: 12px 0 8px; font-size: 1.2rem; color: var(--team); }
-button.mo-shot { width: 100%; min-height: 120px; margin-top: 12px; font-size: 1.7rem; }
 button.mo-pass { grid-column: 1 / -1; }
 .mo-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 button.mo-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 12px 8px 8px; text-align: left; border-left: 5px solid var(--team, var(--line)); }
@@ -379,3 +378,23 @@ button.mo-add { flex: 1; min-height: 94px; border-style: dashed; }
 .mo-step button { width: 56px; font-size: 1.4rem; }
 button.mo-wide { width: 100%; margin-top: 8px; }
 .mo-new input, .mo-head select { min-height: 48px; padding: 0 12px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; font: inherit; }
+/* Registrazione in 3 tocchi e foto della partita (Passo 21) */
+.mo-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+button.mo-tile { min-height: 52px; padding: 6px 10px; border-left: 5px solid var(--team); overflow-wrap: anywhere; line-height: 1.2; }
+button.mo-tile.on { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; text-align: left; border: 2px solid var(--team); }
+button.mo-tile.on small { color: var(--muted); }
+button.mo-plus { border-left-width: 1px; border-style: dashed; color: var(--muted); }
+.mo-nums { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.mo-nums button { min-height: 56px; padding: 0; font-size: 1.25rem; font-weight: 600; }
+.mo-nums button[data-result="other"], .mo-nums button.mo-dead { font-size: 1rem; }
+.mo-nums button.mo-dead { grid-column: span 2; }
+.mo-first { margin-bottom: 12px; }
+.mo-sum { margin: 12px 0; line-height: 1.5; }
+.mo-sum small { color: var(--muted); }
+.mo-card { padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.mo-card.mo-lost { border-color: var(--accent); }
+.mo-card.mo-alone { border-style: dashed; }
+.mo-phs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+button.mo-ph { width: 92px; min-height: 0; padding: 0 0 4px; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: 8px; }
+.mo-ph img { width: 100%; height: 66px; object-fit: cover; display: block; }
+.mo-ph small { font-size: .78rem; color: var(--muted); }

@@ -1097,7 +1097,7 @@ export async function duplicateMatchRoster(id) {
     const m = await db.matches.get(id);
     if (!m) return null;
     const { id: _drop, ...rest } = m;
-    const newId = await db.matches.add({ ...rest, name: m.name ? `${m.name} (copia)` : '', status: 'live', startedAt: Date.now(), endedAt: null, notes: '', dismissed: [] });
+    const newId = await db.matches.add({ ...rest, name: m.name ? `${m.name} (copia)` : '', status: 'live', startedAt: Date.now(), endedAt: null, notes: '', dismissed: [], phase: null, phaseLog: [] });
     const units = await db.matchUnits.where('matchId').equals(id).toArray();
     for (const u of units) { const { id: _u, ...r } = u; await db.matchUnits.add({ ...r, matchId: newId }); }
     return newId;
@@ -1257,7 +1257,7 @@ export async function endMatch(id, done = true) {
 }
 
 // ---------- foto di un'azione del log (Passo 19) ----------
-// L'evento ha `photos = { before, after }` (id in `images`, kind 'photo') e `animText` (testo per l'animazione, solo se
+// L'evento ha `photos = { before, after, x1, x2... }` (id in `images`, kind 'photo'; x = foto in piu', Passo 21) e `animText` (testo per l'animazione, solo se
 // modificato a mano). Nessuna tabella nuova: backup e ripristino le comprendono gia'.
 
 const photoIds = (ev) => Object.values((ev && ev.photos) || {}).filter((x) => x != null);
@@ -1294,8 +1294,12 @@ export const getMatchEvent = (id) => db.matchEvents.get(id);
 
 export async function getEventPhotos(ev) {
   const p = (ev && ev.photos) || {};
-  const [before, after] = await Promise.all([p.before, p.after].map((id) => (id != null ? db.images.get(id) : null)));
-  return { before: before || null, after: after || null };
+  const out = { before: null, after: null };
+  for (const slot of new Set(['before', 'after', ...Object.keys(p).sort()])) {
+    const row = p[slot] != null ? await db.images.get(p[slot]) : null;
+    if (row || slot in out) out[slot] = row || null;
+  }
+  return out;
 }
 
 // slot: 'before' | 'after'. img = { blob, width, height, thumb } oppure null per togliere la foto.
@@ -1306,9 +1310,15 @@ export async function setEventPhoto(eventId, slot, img) {
     const photos = { ...(e.photos || {}) };
     if (photos[slot] != null) await db.images.delete(photos[slot]);
     delete photos[slot];
-    if (img) photos[slot] = await db.images.add({ kind: 'photo', blob: img.blob, width: img.width, height: img.height, thumb: img.thumb || null, createdAt: Date.now() });
+    if (img) photos[slot] = await db.images.add({ kind: 'photo', blob: img.blob, width: img.width, height: img.height, thumb: img.thumb || null, createdAt: Date.now(), ...(img.srcKey ? { srcKey: img.srcKey } : {}) });
     await db.matchEvents.update(eventId, { photos });
   });
+}
+
+// Impronte (srcKey) delle foto gia' abbinate in una partita: sceglierle di nuovo non crea doppioni.
+export async function listPhotoKeys(matchId) {
+  const rows = await db.images.bulkGet((await listMatchEvents(matchId)).flatMap(photoIds));
+  return new Set(rows.map((r) => r && r.srcKey).filter(Boolean));
 }
 
 export async function setEventAnimText(eventId, text) {

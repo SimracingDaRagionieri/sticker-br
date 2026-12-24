@@ -88,6 +88,10 @@ export function formSheet({ title, fields, submitLabel = 'Salva' }) {
           ${f.options.map((o) => `<label class="check"><input type="checkbox" name="${esc(f.name)}" value="${esc(o.value)}"${o.checked ? ' checked' : ''}><span>${esc(o.label)}</span></label>`).join('')}
         </fieldset>`;
       }
+      if (f.type === 'textarea') {
+        return `<label class="field"><span>${esc(f.label)}</span>
+          <textarea class="copy-area mo-note" name="${esc(f.name)}" rows="${f.rows || 4}" autocapitalize="sentences">${esc(f.value ?? '')}</textarea></label>`;
+      }
       return `<label class="field"><span>${esc(f.label)}</span>
         <input type="text" name="${esc(f.name)}" value="${esc(f.value ?? '')}" autocomplete="off" autocapitalize="words" spellcheck="false"></label>`;
     }).join('');

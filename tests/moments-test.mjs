@@ -3,6 +3,8 @@ import * as MO from '../js/moments.js';
 import * as ML from '../js/matchlog.js';
 import * as LS from '../js/logsticker.js';
 import { buildPrompt } from '../js/animprompt.js';
+import * as PM from '../js/photomatch.js';
+import { exifJpeg } from './exifjpeg.mjs';
 
 let fails = 0;
 const check = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) fails++; };
@@ -42,5 +44,28 @@ const l = MO.momentLines({ ...events[5], at: new Date(2026, 0, 1, 14, 32).getTim
 check(l.title === 'Tiro, 14:32' && l.meta === '1 foto', 'elenco: momento da completare con fase e ora');
 const p = buildPrompt(events, 13, units, { before: true, after: true });
 check(/«Intercessors» spara a «Boyz»/.test(p) && /5 miniature/.test(p), 'testo per l\'animazione');
+// Foto della partita (Passo 21)
+const T = (h, m, sec = 0) => new Date(2026, 11, 24, h, m, sec).getTime();
+const ab = (b) => new Uint8Array(b).buffer;
+check(PM.exifTime(ab(exifJpeg('2026:12:24 15:42:33'))) === T(15, 42, 33) && PM.exifTime(ab(exifJpeg('2026:12:24 15:42:33', { le: false }))) === T(15, 42, 33), 'EXIF: ora dello scatto, nei due ordini dei byte');
+check(PM.exifTime(ab([0xff, 0xd8, 0xff, 0xe1, 0, 9])) === null && PM.exifTime(ab([1, 2, 3, 4])) === null && PM.exifTime(ab(exifJpeg('0000:00:00 00:00:00'))) === null, 'EXIF assente, tronco o vuoto: nessuna ora');
+check(PM.nameTime('IMG_20261224_154233.jpg') === T(15, 42, 33) && PM.nameTime('IMG20261224154233.jpg') === T(15, 42, 33) && PM.nameTime('PXL_20261224_154233123.jpg') === Date.UTC(2026, 11, 24, 15, 42, 33), 'ora dal nome del file');
+check(PM.nameTime('IMG-20261224-WA0012.jpg') === null && PM.nameTime('1000004321.jpg') === null, 'nomi senza ora');
+const file = (bytes, name, lastModified) => Object.assign(new Blob([Uint8Array.from(bytes)]), { name, lastModified });
+check((await PM.shotTime(file(exifJpeg('2026:12:24 15:42:33'), '1.jpg', T(20, 0)), T(20, 0))).src === 'exif' && (await PM.shotTime(file([1], '1.jpg', T(20, 0)), T(20, 0, 30))).t === null && (await PM.shotTime(file([1], '1.jpg', T(15, 0)), T(20, 0))).src === 'file', 'data del file solo se non e\' di adesso');
+const log = [
+  { id: 1, type: 'turn-start', at: T(15, 0), data: { initiative: { side: 0, how: 'other' } } },
+  mo(2, { unitRef: 1, at: T(15, 10) }), mo(3, { unitRef: 1, targetRef: 2, at: T(15, 14) }),
+  { id: 4, type: 'player-turn', side: 1, at: T(15, 30) }, mo(5, { unitRef: 2, targetRef: 1, at: T(15, 32) })
+];
+const lr = ML.replay(units, log);
+const at = (...ts) => PM.matchPhotos(ts.map((t) => ({ t })), log, lr.derived, [{ at: T(15, 0), phase: 'move' }, { at: T(15, 12), phase: 'shoot' }]);
+check(JSON.stringify(at(T(15, 9), T(15, 13), T(15, 15), T(15, 31)).map((d) => d.id)) === '[2,3,3,5]', 'foto accanto al momento piu\' vicino, prima e dopo');
+check(at(T(15, 29, 30))[0].kind === 'new' || at(T(15, 29, 30))[0].id === 5, 'foto a cavallo del cambio turno');
+const [al, pre, far, no] = at(T(15, 22), T(14, 40), T(18, 0), null);
+check(al.kind === 'new' && al.afterId === 3 && al.phase === 'shoot' && pre.afterId === null && pre.phase === null && far === null && no === null, 'foto senza momento vicino: turno e fase giusti; fuori partita o senza ora: da scegliere');
+check(PM.matchPhotos([{ t: T(15, 0) }], log.map((e) => ({ ...e, at: null })), lr.derived)[0] === null, 'partita ricostruita (voci senza ora): si sceglie a mano');
+check(PM.segments(log, lr.derived).map((x) => `${x.turn}/${x.active}/${x.lastId}`).join() === '0/null/,1/0/3,1/1/5'.replace('null/,', 'null/null,'), 'turni della partita');
+check(PM.freeSlot({}) === 'before' && PM.freeSlot({ before: 1 }) === 'after' && PM.freeSlot({ before: 1, after: 2, x1: 3 }) === 'x2', 'posto libero per una foto in piu\'');
 console.log(fails ? `\n${fails} falliti` : '\nTutti i controlli passati');
 process.exit(fails ? 1 : 0);
