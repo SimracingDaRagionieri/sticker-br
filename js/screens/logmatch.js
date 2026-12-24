@@ -58,7 +58,7 @@ async function reload() {
   if (!st.match || S !== cur) return; // nel frattempo si e' lasciata la schermata (cleanup): niente da aggiornare
   if (S.game ? S.game.id !== st.match.gameId : st.match.gameId != null) S.game = st.match.gameId != null ? await D.getGame(st.match.gameId) : null;
   if (S !== cur) return;
-  const photosOn = await D.photosEnabled(st.match.gameId);
+  const photosOn = await D.photosEnabled(st.match.gameId, S.game ? S.game.name : st.match.gameName);
   if (S !== cur) return;
   // Tavolo con "Scatta" (Passo 20): solo per 40k e The Old World, salvo interruttore spento.
   const gamePhases = MO.phasesOf(S.game ? S.game.name : st.match.gameName);
@@ -884,10 +884,10 @@ async function matchMenu() {
     isDone()
       ? { label: 'Riapri la partita', run: () => run(async () => { await D.endMatch(S.id, false); }) }
       : { label: 'Termina la partita', run: () => run(async () => { await D.endMatch(S.id, true); }) },
-    { label: `${S.photosOn ? 'Disattiva' : 'Riattiva'} foto e animazione per ${S.match.gameName || 'questo gioco'}`, run: () => run(async () => {
+    { label: `${S.photosOn ? 'Disattiva' : 'Attiva'} foto e animazione per ${S.match.gameName || 'questo gioco'}`, run: () => run(async () => {
       const on = !S.photosOn;
       await D.setPhotosEnabled(S.match.gameId, on);
-      toast(on ? 'Foto e animazione riattivate' : 'Foto e animazione disattivate: le foto già fatte restano');
+      toast(on ? 'Foto e animazione attivate' : 'Foto e animazione disattivate: le foto già fatte restano');
     }) },
     ...(S.gamePhases ? [{ label: S.phases ? 'Usa il Tavolo classico (senza «Scatta»)' : 'Usa il Tavolo con «Scatta»', run: () => run(async () => {
       const on = !S.phases;

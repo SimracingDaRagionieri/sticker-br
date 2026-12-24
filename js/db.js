@@ -1275,8 +1275,18 @@ async function setEnabledFor(key, gameId, on) {
   const off = (await getSetting(key, [])).filter((x) => x !== (gameId ?? null));
   await setSetting(key, on ? off : [...off, gameId ?? null]);
 }
-export const photosEnabled = (gameId) => enabledFor('photosOff', gameId);
-export const setPhotosEnabled = (gameId, on) => setEnabledFor('photosOff', gameId, on);
+// Per Kill Team le foto partono SPENTE (Manu, 24/12/2026: il Log andava bene com'era): contano solo se riaccese dal menu
+// della partita (settings.photosOn = [gameId]).
+export const photosOffByDefault = (gameName) => /^\s*kill\s*team\s*$/i.test(String(gameName || ''));
+export async function photosEnabled(gameId, gameName) {
+  if (photosOffByDefault(gameName)) return (await getSetting('photosOn', [])).includes(gameId ?? null);
+  return enabledFor('photosOff', gameId);
+}
+export async function setPhotosEnabled(gameId, on) {
+  await setEnabledFor('photosOff', gameId, on);
+  const list = (await getSetting('photosOn', [])).filter((x) => x !== (gameId ?? null));
+  await setSetting('photosOn', on ? [...list, gameId ?? null] : list);
+}
 export const momentsEnabled = (gameId) => enabledFor('momentsOff', gameId);
 export const setMomentsEnabled = (gameId, on) => setEnabledFor('momentsOff', gameId, on);
 
