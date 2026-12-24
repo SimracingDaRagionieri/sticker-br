@@ -191,7 +191,9 @@ function recentHTML() {
   if (end === 0) return '<p class="empty">Nessuna voce nel log. Tocca «Nuova attivazione» nel Tavolo per registrare la prima.</p>';
   const rows = [];
   for (let i = end - 1; i >= from; i--) {
-    rows.push(`<li class="lg-recent${sideOfEvent(i) != null ? ' tm' + sideOfEvent(i) : ''}"><span class="lg-seq">${S.events[i].seq}</span><span>${esc(ML.describeEvent(S.events, i, S.rep, S.units, describeOpts()))}</span></li>`);
+    const side = sideOfEvent(i);
+    const n = photoCount(S.events[i]);
+    rows.push(`<li><button type="button" class="lg-ev${side != null ? ' tm' + side : ''}" data-ev="${i}"><span class="lg-seq">${S.events[i].seq}</span><span class="lg-txt">${esc(ML.describeEvent(S.events, i, S.rep, S.units, describeOpts()))}</span>${n ? `<span class="lg-photos" aria-label="${n} foto">📷 ${n}</span>` : ''}<span class="lg-more" aria-hidden="true">⋮</span></button></li>`);
   }
   return `<h2>Ultime voci</h2><ul class="lg-recent-list" data-recent>${rows.join('')}</ul>`;
 }

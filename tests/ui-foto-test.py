@@ -176,6 +176,16 @@ with sync_playwright() as pw:
     toggle('Riattiva foto e animazione per Kill Team')
     check(page.locator('.lg-photos').count() == 1, 'riattivate: la foto ricompare')
 
+    print('3c) le ultime voci del Tavolo aprono lo stesso menu')
+    page.locator('[data-view="tavolo"]').click()
+    page.locator('[data-recent] [data-ev="2"]').click()
+    page.wait_for_selector('.sheet-menu')
+    check(page.locator('.sheet-menu button').all_inner_texts() == ['Crea sticker', 'Foto e animazione…', 'Modifica', 'Elimina'], 'menu completo dal Tavolo')
+    page.locator('.sheet-cancel').click()
+    page.wait_for_selector('.sheet-backdrop', state='detached')
+    page.screenshot(path=f'{SHOTS}/04-tavolo.png')
+    page.locator('[data-view="cron"]').click()
+
     print('4) tiro, modifica della voce, backup ed eliminazione')
     open_sheet(3)
     add_photo(page, 'before', png(1600, 900, .2))

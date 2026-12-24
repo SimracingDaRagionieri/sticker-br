@@ -4,6 +4,7 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 
 ## Stato di avanzamento (aggiornato al 24/12/2026)
 
+- 24/12/2026, CACHE_VERSION 'v28' (richiesta di Vando): nel Tavolo del Log le "Ultime voci" si toccano e aprono lo stesso menu della Cronologia, compreso "Foto e animazione…". Prove in `tests/ui-foto-test.py`.
 - PASSO 19 (Foto prima/dopo per l'animazione, PROVA della partita guidata) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v27' (v26: solo Condividi; v27: percorso per Higgsfield). Dettaglio nella sezione "Passo 19" in fondo. Test nuovi: `node tests/animprompt-test.mjs`, `python3 tests/ui-foto-test.py`. Il resto della partita guidata si progetta dopo la prova di Manu.
 - PASSO 18 (Importa partita dalla KT Companion) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v25'. Log > "Importa dalla KT Companion". Nella companion serve il pulsante "Esporta per Sticker Battle Report" (PR 41 del repo kill-team-companion, da unire). Dettaglio nella sezione "Passo 18" in fondo. Test nuovi: `node tests/ktcimport-test.mjs`, `python3 tests/ui-ktcimport-test.py` (file di prova da `tests/ktcsample.mjs`, nomi inventati).
 - PASSO 17 (App Android TWA) REALIZZATO, DA PROVARE SUL TELEFONO. Cartella `android/` + workflow `.github/workflows/android-apk.yml`; nessun file dell'app web toccato. L'app Android apre la copia su Vercel (https://sticker-br.vercel.app/, stesso repo), che ha `.well-known/assetlinks.json` alla radice. Dettaglio nella sezione "Passo 17" in fondo.
