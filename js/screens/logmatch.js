@@ -10,6 +10,7 @@ import { generateForMatch } from '../logsource.js';
 import { buildLogPdf } from '../logexport.js';
 import { saveBlob, shareBlobs, logPdfFilename, fmtBytes } from '../export.js';
 import { queueButtonHTML, bindQueueButton } from './coda.js';
+import { photoSheet } from '../photosheet.js';
 
 let S = null; // stato della schermata aperta
 
@@ -214,6 +215,8 @@ function rosterHTML(here) {
   return `<h2>Rosa</h2>${blocks.join('')}`;
 }
 
+const photoCount = (ev) => Object.values(ev.photos || {}).filter((x) => x != null).length;
+
 function cronHTML() {
   const { events, rep } = S;
   if (!events.length) return '<p class="empty">Nessuna voce nel log. Tocca «Nuova attivazione» nel Tavolo per registrare la prima.</p>';
@@ -234,7 +237,7 @@ function cronHTML() {
       const sub = ev.type === 'damage' || ev.type === 'incapacitated' || ev.type === 'attack';
       return `<li><button type="button" class="lg-ev${sub ? ' sub' : ''}${warn.has(i) ? ' warn' : ''}${sideOfEvent(i) != null ? ' tm' + sideOfEvent(i) : ''}" data-ev="${i}">
         <span class="lg-seq">${ev.seq}</span>${sideOfEvent(i) != null ? mark(sideOfEvent(i)) : ''}
-        <span class="lg-txt">${esc(ML.describeEvent(events, i, rep, S.units, describeOpts()))}${warn.has(i) ? `<small class="lg-wtxt">⚠ ${esc(warn.get(i).join('; '))}</small>` : ''}</span>
+        <span class="lg-txt">${esc(ML.describeEvent(events, i, rep, S.units, describeOpts()))}${warn.has(i) ? `<small class="lg-wtxt">⚠ ${esc(warn.get(i).join('; '))}</small>` : ''}</span>${photoCount(ev) ? `<span class="lg-photos" aria-label="${photoCount(ev)} foto">📷 ${photoCount(ev)}</span>` : ''}
       </button></li>`;
     }).join('')}</ul>`;
   }).join('');
@@ -489,6 +492,11 @@ async function eventMenu(i) {
   // Sticker dal log (Passo 11): attivazione, azione, danno (risultato) e punti hanno uno sticker.
   if (LS.isStickerEvent(ev) && ev.id != null) {
     items.push({ label: 'Crea sticker', run: () => { location.hash = `#/anteprima?match=${S.id}&ev=${ev.id}`; } });
+  }
+  // Foto prima/dopo e testo per l'animazione (Passo 19): solo sulle azioni.
+  if (ev.type === 'action' && ev.id != null) {
+    items.push({ label: 'Foto e animazione…', run: () => run(() => photoSheet({ match: S.match, events: S.events, units: S.units, eventId: ev.id,
+      title: ML.describeEvent(S.events, i, S.rep, S.units, describeOpts()) })) });
   }
   items.push({ label: 'Modifica', run: () => run(() => editEvent(ev)) });
   if (isRebuild()) {

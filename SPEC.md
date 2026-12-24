@@ -2,8 +2,9 @@
 
 Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli passi fanno riferimento alle sezioni 2–4.
 
-## Stato di avanzamento (aggiornato al 10/12/2026)
+## Stato di avanzamento (aggiornato al 24/12/2026)
 
+- PASSO 19 (Foto prima/dopo e "Anima", PROVA della partita guidata) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v26'. Dettaglio nella sezione "Passo 19" in fondo. Test nuovi: `node tests/animprompt-test.mjs`, `python3 tests/ui-foto-test.py`. Il resto della partita guidata si progetta dopo la prova di Manu.
 - PASSO 18 (Importa partita dalla KT Companion) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v25'. Log > "Importa dalla KT Companion". Nella companion serve il pulsante "Esporta per Sticker Battle Report" (PR 41 del repo kill-team-companion, da unire). Dettaglio nella sezione "Passo 18" in fondo. Test nuovi: `node tests/ktcimport-test.mjs`, `python3 tests/ui-ktcimport-test.py` (file di prova da `tests/ktcsample.mjs`, nomi inventati).
 - PASSO 17 (App Android TWA) REALIZZATO, DA PROVARE SUL TELEFONO. Cartella `android/` + workflow `.github/workflows/android-apk.yml`; nessun file dell'app web toccato. L'app Android apre la copia su Vercel (https://sticker-br.vercel.app/, stesso repo), che ha `.well-known/assetlinks.json` alla radice. Dettaglio nella sezione "Passo 17" in fondo.
 - 10/12 sera, CACHE_VERSION 'v24': Reposition sempre per prima negli elenchi delle azioni (richiesta di Manu "Reposition mettimelo come primo"). Dettaglio in fondo al Passo 16.
@@ -595,3 +596,21 @@ VERIFICA SUL TELEFONO (Passo 18):
 2. Sticker BR > Log > "Importa dalla KT Companion" > scegli il file: le squadre e gli operativi importati dal PDF devono essere gia' proposti.
 3. Importa: si apre la Cronologia divisa per Turning Point, con attivazioni, danni, ferite rimaste, incapacitati e punti. Controlla chi fa ogni danno.
 4. Aggiungi azioni e armi dove servono ("Inserisci dopo questa voce"), poi menu ⋮ > "Genera sticker della partita".
+
+### Passo 19 – Foto prima/dopo e "Anima" (PROVA, da provare sul telefono)
+
+Idea di Vando (24/12/2026): una partita guidata in cui, per ogni azione, Manu fa una foto prima e una dopo e le passa a un'app di intelligenza artificiale che anima quello che succede in mezzo (Reposition: il movimento dalla partenza all'arrivo; tiro: il colpo e l'effetto sul bersaglio). Il video si monta poi in InShot con lo sticker sopra. Questo passo e' solo la prova del passaggio a Gemini, su una singola voce del log.
+
+- Cronologia > tocco su un'AZIONE > "Foto e animazione…" (`js/photosheet.js`): foto Prima e Dopo (Aggiungi/Cambia/Togli, dal selettore di Android), testo per l'animazione modificabile, "Anima…", "Salva le foto", "Riscrivi testo". La voce mostra 📷 col numero di foto. Le altre voci (attivazione, attacco, danno...) non hanno foto.
+- "Anima…" = `navigator.share({ files: [prima, dopo], text })`; il testo si copia anche negli appunti, perche' l'app che riceve puo' ignorarlo. Il sito non puo' scegliere l'app di destinazione. `shareBlobs` ha il parametro facoltativo `{ text }`; le altre condivisioni non cambiano. "Salva le foto" le scarica in Download (`BR_<partita>_<nnn>_1-prima.jpg`, `..._2-dopo.jpg`), per caricarle a mano.
+- `js/animprompt.js` (PURO): `actionKind` (move, charge, fallback, shoot, fight, other, dal nome), `hitsOfAction` (attacchi, danni e incapacitato collegati via `data.source`), `buildPrompt`. Con due foto chiede primo e ultimo fotogramma; con una sola, inizio o fine. Chiede di non aggiungere scritte: i danni stanno nello sticker "Risultato".
+- Dati: `matchEvents.photos = { before, after }` (id in `images`, kind 'photo', JPEG max 1920 px + thumb) e `matchEvents.animText` (solo se diverso dal testo automatico). Nessuna tabella nuova: schema 4, backup e ripristino le comprendono. Eliminare o annullare la voce, o eliminare la partita, elimina le foto.
+- Da verificare sul telefono (non verificabile nel container): se Gemini riceve due immagini insieme dal menu Condividi, se riceve il testo, se rispetta inizio e fine. Dalla documentazione (24/12/2026): Chrome Android mette file e testo nello stesso intent; l'app Gemini accetta fino a 5 immagini per un video, ma la guida non parla di primo e ultimo fotogramma; Google Flow li ha come funzione propria sul web ("Frames"), non confermata nell'app Android.
+- Non fatto (dopo la prova): foto dentro il flusso "Nuova attivazione", elenco dei momenti da completare, cancellazione di tutte le foto di una partita, fotocamera diretta.
+
+VERIFICA SUL TELEFONO (Passo 19):
+1. Log > partita > Cronologia > tocco su un Reposition > "Foto e animazione…": aggiungi Prima e Dopo.
+2. "Anima…" > Gemini: arrivano tutte e due le foto? C'e' il testo? Se manca, incollalo.
+3. Genera il video: parte dalla prima foto e finisce sulla seconda?
+4. Ripeti con uno Shoot con danni.
+5. Se Gemini non rispetta le due foto: "Salva le foto" e caricale in Google Flow come fotogramma iniziale e finale.

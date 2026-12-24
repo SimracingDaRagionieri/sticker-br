@@ -1083,7 +1083,8 @@ export async function updateMatch(id, changes) {
 }
 
 export async function deleteMatch(id) {
-  await db.transaction('rw', MATCH_TABLES(), async () => {
+  await db.transaction('rw', [...MATCH_TABLES(), db.images], async () => {
+    await deletePhotosOf(await listMatchEvents(id));
     await db.matchEvents.where('matchId').equals(id).delete();
     await db.matchUnits.where('matchId').equals(id).delete();
     await db.matches.delete(id);
@@ -1218,10 +1219,11 @@ export async function previewDeleteEvent(id) {
 }
 
 export async function deleteMatchEvent(id, { cascade = true } = {}) {
-  return db.transaction('rw', MATCH_TABLES(), async () => {
+  return db.transaction('rw', [...MATCH_TABLES(), db.images], async () => {
     const e = await db.matchEvents.get(id);
     if (!e) return null;
     const ids = cascade ? ML.cascadeIds(await listMatchEvents(e.matchId), id) : [id];
+    await deletePhotosOf(await db.matchEvents.bulkGet(ids));
     await db.matchEvents.bulkDelete(ids);
     return recalcMatch(e.matchId);
   });
@@ -1229,12 +1231,14 @@ export async function deleteMatchEvent(id, { cascade = true } = {}) {
 
 // Annulla l'ultima voce (o quella in posizione `index`, 0-based, se si sta inserendo in mezzo). Restituisce l'evento tolto.
 export async function undoMatchEvent(matchId, index = null) {
-  return db.transaction('rw', MATCH_TABLES(), async () => {
+  return db.transaction('rw', [...MATCH_TABLES(), db.images], async () => {
     const events = await listMatchEvents(matchId);
     const i = index == null ? events.length - 1 : index;
     const e = events[i];
     if (!e) return null;
-    await db.matchEvents.bulkDelete(ML.cascadeIds(events, e.id));
+    const ids = ML.cascadeIds(events, e.id);
+    await deletePhotosOf(events.filter((x) => ids.includes(x.id)));
+    await db.matchEvents.bulkDelete(ids);
     await recalcMatch(matchId);
     return e;
   });
@@ -1250,6 +1254,43 @@ export async function dismissIncapacitated(matchId, unitRef) {
 
 export async function endMatch(id, done = true) {
   await db.matches.update(id, done ? { status: 'done', endedAt: Date.now() } : { status: 'live', endedAt: null });
+}
+
+// ---------- foto di un'azione del log (Passo 19) ----------
+// L'evento ha `photos = { before, after }` (id in `images`, kind 'photo') e `animText` (testo per l'animazione, solo se
+// modificato a mano). Nessuna tabella nuova: backup e ripristino le comprendono gia'.
+
+const photoIds = (ev) => Object.values((ev && ev.photos) || {}).filter((x) => x != null);
+
+// Da chiamare dentro una transazione che comprende `images`.
+async function deletePhotosOf(events) {
+  const ids = events.flatMap(photoIds);
+  if (ids.length) await db.images.bulkDelete(ids);
+}
+
+export const getMatchEvent = (id) => db.matchEvents.get(id);
+
+export async function getEventPhotos(ev) {
+  const p = (ev && ev.photos) || {};
+  const [before, after] = await Promise.all([p.before, p.after].map((id) => (id != null ? db.images.get(id) : null)));
+  return { before: before || null, after: after || null };
+}
+
+// slot: 'before' | 'after'. img = { blob, width, height, thumb } oppure null per togliere la foto.
+export async function setEventPhoto(eventId, slot, img) {
+  await db.transaction('rw', db.matchEvents, db.images, async () => {
+    const e = await db.matchEvents.get(eventId);
+    if (!e) throw new Error('La voce non esiste più');
+    const photos = { ...(e.photos || {}) };
+    if (photos[slot] != null) await db.images.delete(photos[slot]);
+    delete photos[slot];
+    if (img) photos[slot] = await db.images.add({ kind: 'photo', blob: img.blob, width: img.width, height: img.height, thumb: img.thumb || null, createdAt: Date.now() });
+    await db.matchEvents.update(eventId, { photos });
+  });
+}
+
+export async function setEventAnimText(eventId, text) {
+  await db.matchEvents.update(eventId, { animText: String(text || '') });
 }
 
 // ---------- import dalla KT Companion (Passo 18) ----------

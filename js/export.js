@@ -55,11 +55,13 @@ export function saveBlob(blob, filename) {
 }
 
 // Condivide uno o piu' file con la share sheet di Android; se non disponibile scarica.
-export async function shareBlobs(blobs, filenames) {
+// text (facoltativo) viaggia con i file: sta all'app che riceve usarlo o ignorarlo.
+export async function shareBlobs(blobs, filenames, { text = '' } = {}) {
   const files = blobs.map((b, i) => new File([b], filenames[i], { type: b.type || 'image/png' }));
-  if (navigator.canShare && navigator.canShare({ files })) {
+  const data = text ? { files, text } : { files };
+  if (navigator.canShare && navigator.canShare(data)) {
     try {
-      await navigator.share({ files });
+      await navigator.share(data);
       return 'shared';
     } catch (err) {
       if (err && err.name === 'AbortError') return 'cancelled';
