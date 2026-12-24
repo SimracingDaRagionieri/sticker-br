@@ -76,7 +76,8 @@ export function buildLogInput(item, src, tpl, colors = null) {
     statusText: item.statusText || '',
     unitImage: mainImage,
     weaponImage,
-    accentColor: item.type === 'action' && src.action ? actionAccent(src.action) : null
+    // i momenti di 40k/Old World non hanno un'azione in Libreria: bordo predefinito
+    accentColor: item.type !== 'action' ? null : src.action ? actionAccent(src.action) : item.event.type === 'moment' ? actionAccent({}) : null
   };
   return { data, cfg };
 }

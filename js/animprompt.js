@@ -3,6 +3,7 @@
 // collegati (attacco, danni, incapacitato). Manu puo' ritoccarlo prima di condividerlo.
 
 import { cascadeIds, parseCount, woundsText } from './matchlog.js';
+import { resultOf, phaseLabel } from './moments.js';
 
 export const PHOTO_SLOTS = ['before', 'after'];
 export const SLOT_LABELS = { before: 'Prima', after: 'Dopo' };
@@ -56,10 +57,35 @@ function framesText({ before, after }) {
 
 export const STYLE_TEXT = 'Sono miniature dipinte su un tavolo da gioco: mantieni identici miniature, basi, scenografia e inquadratura. Non aggiungere scritte.';
 
+// Momento di 40k/Old World: unita' intere, esito = modelli persi, ferite o unita' distrutta.
+function momentParts(ev, nm) {
+  const u = ev.unitRef != null ? `L'unità «${nm(ev.unitRef)}»` : '';
+  const t = ev.targetRef != null ? `«${nm(ev.targetRef)}»` : '';
+  const phase = ev.data && ev.data.phase;
+  const kind = { move: 'move', shoot: 'shoot', charge: 'charge', fight: 'fight' }[phase];
+  const parts = [];
+  if (u) {
+    if (kind === 'move') parts.push(`${u} si sposta sul tavolo dalla posizione di partenza a quella di arrivo.`);
+    else if (kind === 'charge') parts.push(`${u} carica di corsa fino al contatto con ${t || 'il nemico'}.`);
+    else if (kind === 'shoot') parts.push(`${u} spara${t ? ` a ${t}` : ''}.`);
+    else if (kind === 'fight') parts.push(`${u} combatte in corpo a corpo${t ? ` contro ${t}` : ''}.`);
+    else parts.push(`${u} agisce${phase ? ` nella fase ${phaseLabel(phase)}` : ''}.`);
+  } else if (t) parts.push(`L'unità ${t} viene attaccata.`);
+  const r = resultOf(ev);
+  if (t && r.none) parts.push('Il bersaglio resiste e non subisce danni.');
+  else if (t && r.destroyed) parts.push('L\'unità bersaglio viene distrutta: tutte le sue miniature cadono a terra.');
+  else if (t) {
+    if (r.models) parts.push(r.models === 1 ? 'Nell\'unità bersaglio cade a terra 1 miniatura.' : `Nell'unità bersaglio cadono a terra ${r.models} miniature.`);
+    if (r.wounds) parts.push(`Il bersaglio viene colpito (${woundsText(r.wounds)}) ma resta in piedi.`);
+  }
+  return parts;
+}
+
 export function buildPrompt(events, actionId, units, photos) {
   const ev = events.find((e) => e.id === actionId);
   if (!ev) return '';
   const nm = (id) => (units.find((u) => u.id === id) || {}).name || 'nemico';
+  if (ev.type === 'moment') return [framesText(photos), ...momentParts(ev, nm), STYLE_TEXT].join(' ');
   const unit = ev.unitRef != null ? nm(ev.unitRef) : 'operativo';
   const name = (ev.data && ev.data.actionName) || '';
   const kind = actionKind(name);

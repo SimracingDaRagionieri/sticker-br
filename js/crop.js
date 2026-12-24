@@ -1,5 +1,6 @@
 // Selezione immagine e ritaglio a tutto schermo.
-// pickImage()  -> Promise<File|null>   apre il selettore file di Android (galleria, foto, file)
+// pickImage()  -> Promise<File|null>   apre il selettore file di Android (galleria, foto, file); { camera: true } = fotocamera
+// pickImages() -> Promise<File[]>      come sopra, con scelta multipla
 // cropImage(b) -> Promise<{ blob, width, height, thumb }|null>   null se l'utente annulla
 //
 // Gesti: un dito su un angolo ridimensiona, dentro il rettangolo lo sposta, fuori sposta l'immagine;
@@ -13,21 +14,26 @@ const HIT = 24;          // mezza area di tocco delle maniglie: 48 px
 const MIN_CROP = 64;     // lato minimo del ritaglio sullo schermo, in px
 const ACCENT = '#e8b04a';
 
-export function pickImage() {
+export const pickImage = async (opts) => (await pickFiles(opts))[0] || null;
+export const pickImages = () => pickFiles({ multiple: true });
+
+function pickFiles({ camera = false, multiple = false } = {}) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
+    input.multiple = multiple;
+    if (camera) input.setAttribute('capture', 'environment');
     input.hidden = true;
     let done = false;
-    const finish = (file) => {
+    const finish = (files) => {
       if (done) return;
       done = true;
       input.remove();
-      resolve(file);
+      resolve(files);
     };
-    input.addEventListener('change', () => finish(input.files && input.files[0] ? input.files[0] : null));
-    input.addEventListener('cancel', () => finish(null));
+    input.addEventListener('change', () => finish([...(input.files || [])]));
+    input.addEventListener('cancel', () => finish([]));
     document.body.appendChild(input);
     input.click();
   });

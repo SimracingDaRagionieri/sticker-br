@@ -10,12 +10,18 @@ import { generateForMatch } from '../logsource.js';
 import { buildLogPdf } from '../logexport.js';
 import { saveBlob, shareBlobs, logPdfFilename, fmtBytes } from '../export.js';
 import { queueButtonHTML, bindQueueButton } from './coda.js';
-import { photoSheet } from '../photosheet.js';
+import { photoSheet, preparePhoto } from '../photosheet.js';
+import { pickImage, pickImages } from '../crop.js';
+import * as MO from '../moments.js';
+import { momentSheet } from '../momentsheet.js';
 
 let S = null; // stato della schermata aperta
+const thumbs = new Map(); // id immagine -> URL della miniatura (Momenti); liberati uscendo dalla schermata
 
 export function cleanup() {
   S = null;
+  thumbs.forEach((u) => URL.revokeObjectURL(u));
+  thumbs.clear();
   document.documentElement.style.removeProperty('--t0');
   document.documentElement.style.removeProperty('--t1');
 }
@@ -39,7 +45,7 @@ export async function renderMatch(el, id, query) {
   const match = await D.getMatch(id);
   if (!match) { el.innerHTML = '<p class="empty">Partita non trovata.</p><p><a href="#/log">Torna al Log</a></p>'; return; }
   const game = match.gameId != null ? await D.getGame(match.gameId) : null;
-  S = { el, id, game, view: query.get('v') === 'cron' ? 'cron' : 'tavolo', cursor: null, inserted: 0, busy: false, match, units: [], events: [], rep: null };
+  S = { el, id, game, view: ['cron', 'mom'].includes(query.get('v')) ? query.get('v') : 'tavolo', todoOnly: false, cursor: null, inserted: 0, busy: false, match, units: [], events: [], rep: null };
   el.addEventListener('click', onClick);
   await reload();
   draw();
@@ -54,7 +60,14 @@ async function reload() {
   if (S !== cur) return;
   const photosOn = await D.photosEnabled(st.match.gameId);
   if (S !== cur) return;
+  // Tavolo con "Scatta" (Passo 20): solo per 40k e The Old World, salvo interruttore spento.
+  const gamePhases = MO.phasesOf(S.game ? S.game.name : st.match.gameName);
+  const momentsOn = !!gamePhases && await D.momentsEnabled(st.match.gameId);
+  if (S !== cur) return;
   S.photosOn = photosOn;
+  S.gamePhases = gamePhases;
+  S.phases = momentsOn ? gamePhases : null;
+  if (!S.phases && S.view === 'mom') S.view = 'tavolo';
   S.match = st.match; S.units = st.units; S.events = st.events; S.rep = st.rep;
   if (S.cursor != null) S.cursor = Math.min(S.cursor, S.events.length);
 }
@@ -67,7 +80,10 @@ const sideName = (i) => {
 };
 const unitOf = (id) => S.units.find((u) => u.id === id);
 const unitName = (id) => (unitOf(id) ? unitOf(id).name : '?');
-const turnLabel = () => S.match.turnLabel || 'Turno';
+// Con i turni dei giocatori "Turno" sarebbe ambiguo: il turno di gioco diventa "Round".
+const turnLabel = () => { const l = S.match.turnLabel || 'Turno'; return S.phases && l === 'Turno' ? 'Round' : l; };
+const matchForText = () => ({ ...S.match, turnLabel: turnLabel() });
+const downText = () => (S.phases ? 'distrutta' : 'incapacitato');
 const describeOpts = () => ({ sideName, turnLabel: turnLabel() });
 const isDone = () => S.match.status === 'done';
 const isRebuild = () => S.match.mode === 'rebuild';
@@ -101,7 +117,7 @@ const woundsBadge = (u) => (u.max != null ? `${u.left}/${u.max}` : '–');
 
 function unitOption(u, extra = '') {
   const w = u.max != null ? `${u.left}/${u.max} ferite` : 'ferite non tracciate';
-  return { value: String(u.id), side: u.side, label: u.name, sub: `${sideName(u.side)} · ${w}${u.incapacitated ? ' · incapacitato' : ''}${extra}` };
+  return { value: String(u.id), side: u.side, label: u.name, sub: `${sideName(u.side)} · ${w}${u.incapacitated ? ` · ${downText()}` : ''}${extra}` };
 }
 
 const bySideThenName = (a, b) => a.side - b.side || a.name.localeCompare(b.name);
@@ -122,10 +138,11 @@ function draw() {
   const ini = lastTurn ? lastTurn.initiative : null;
   const title = match.name || [0, 1].map(sideName).join(' vs ');
   const sc = here.score;
-  const iniLine = ini ? `Iniziativa: ${esc(ML.initiativeText(ini, sideName))}` : '';
+  const iniLine = S.phases ? (here.active != null ? `turno di ${esc(sideName(here.active))}` : '') : ini ? `Iniziativa: ${esc(ML.initiativeText(ini, sideName))}` : '';
   const warns = S.rep.warnings.length;
   applyTeamColors();
-  const body = S.view === 'cron' ? cronHTML() : tableHTML(here);
+  const body = S.view === 'cron' ? cronHTML() : S.view === 'mom' ? momentsHTML() : tableHTML(here);
+  const nTodo = S.events.filter(MO.isTodo).length;
 
   S.el.innerHTML = `
     <div class="lg-top">
@@ -144,10 +161,12 @@ function draw() {
     </div>
     <div class="chips lg-tabs">
       <button type="button" class="chip" data-view="tavolo" aria-pressed="${S.view === 'tavolo'}">Tavolo</button>
+      ${S.phases ? `<button type="button" class="chip" data-view="mom" aria-pressed="${S.view === 'mom'}">Momenti${nTodo ? ` (${nTodo})` : ''}</button>` : ''}
       <button type="button" class="chip" data-view="cron" aria-pressed="${S.view === 'cron'}">Cronologia${warns ? ` ⚠ ${warns}` : ''}</button>
     </div>
     ${body}`;
   bindQueueButton(S.el);
+  fillThumbs().catch((err) => console.error(err));
 }
 
 function tableHTML(here) {
@@ -160,9 +179,15 @@ function tableHTML(here) {
     parts.push(`<div class="lg-banner"><span>Partita terminata</span><button type="button" data-act="reopen">Riapri</button></div>`);
   }
   for (const u of proposals) {
-    parts.push(`<div class="lg-banner lg-alert" data-proposal="${u.id}"><span>${esc(u.name)} è a 0 ferite: incapacitato?</span>
+    parts.push(`<div class="lg-banner lg-alert" data-proposal="${u.id}"><span>${esc(u.name)} è a 0 ferite: ${downText()}?</span>
       <button type="button" class="primary" data-act="incap-yes" data-unit="${u.id}">Sì</button>
       <button type="button" data-act="incap-no" data-unit="${u.id}">No</button></div>`);
+  }
+  if (S.phases) {
+    if (!isDone()) parts.push(shotHTML(here));
+    parts.push(lastMomentsHTML());
+    parts.push(rosterHTML(here));
+    return parts.join('');
   }
   if (!isDone()) {
     const first = here.turn === 0;
@@ -182,6 +207,143 @@ function tableHTML(here) {
   parts.push(rosterHTML(here));
   return parts.join('');
 }
+
+// ---------- tavolo con "Scatta" e momenti (Passo 20, 40k e The Old World) ----------
+
+const phaseNow = () => (S.phases.some((p) => p.key === S.match.phase) ? S.match.phase : S.phases[0].key);
+// Dopo il turno del secondo giocatore comincia un round nuovo (gioca per primo lo stesso lato).
+const roundOver = (here) => here.active !== here.firstSide;
+
+function shotHTML(here) {
+  if (!here.turn) {
+    return `<h2 class="mo-turn">Chi gioca per primo?</h2><div class="lg-grid">${[0, 1].map((i) => `<button type="button" class="primary" data-act="start" data-side="${i}">${esc(sideName(i))}</button>`).join('')}</div>`;
+  }
+  const ph = phaseNow();
+  return `<h2 class="mo-turn tm${here.active}">${esc(`${turnLabel()} ${here.turn} · turno di ${sideName(here.active)}`)}</h2>
+    <div class="chips" data-phases>${S.phases.map((p) => `<button type="button" class="chip" data-phase="${p.key}" aria-pressed="${p.key === ph}">${esc(p.label)}</button>`).join('')}</div>
+    <button type="button" class="primary mo-shot" data-shot="camera">📷 Scatta</button>
+    <div class="lg-grid">
+      <button type="button" data-shot="gallery">Dalla galleria</button>
+      <button type="button" data-act="moment-note">Solo appunto</button>
+      <button type="button" data-act="score">Punti</button>
+      <button type="button" data-act="undo" ${undoDisabled() ? 'disabled' : ''}>Annulla ultima voce</button>
+      <button type="button" class="mo-pass" data-act="pass">${roundOver(here) ? `Inizia il ${esc(turnLabel().toLowerCase())} ${here.turn + 1}` : `Passa il turno a ${esc(sideName(1 - here.active))}`}</button>
+    </div>`;
+}
+
+function momentRow(ev) {
+  const i = S.events.indexOf(ev);
+  const { title, meta } = MO.momentLines(ev, unitName);
+  const img = ev.photos && (ev.photos.before ?? ev.photos.after);
+  const side = sideOfEvent(i);
+  return `<li><button type="button" class="mo-item${side != null ? ' tm' + side : ''}" data-moment="${ev.id}">
+    <span class="mo-thumb"${img != null ? ` data-img="${img}"` : ''}>${img != null ? '' : '✎'}</span>
+    <span class="mo-txt">${esc(title)}${MO.isTodo(ev) ? '<small class="mo-todo">Da completare</small>' : ''}${meta ? `<small>${esc(meta)}</small>` : ''}</span></button></li>`;
+}
+
+function lastMomentsHTML() {
+  const end = S.cursor != null ? S.cursor : S.events.length;
+  const last = S.events.slice(0, end).filter((e) => e.type === 'moment').slice(-3).reverse();
+  return last.length ? `<h2>Ultimi momenti</h2><ul class="mo-list">${last.map(momentRow).join('')}</ul>` : '';
+}
+
+function momentsHTML() {
+  const all = S.events.filter((e) => e.type === 'moment');
+  if (!all.length) return '<p class="empty">Nessun momento. Nel Tavolo premi «Scatta» o «Solo appunto».</p>';
+  const nTodo = all.filter(MO.isTodo).length;
+  const list = S.todoOnly ? all.filter(MO.isTodo) : all;
+  const out = [];
+  let head = '';
+  for (const ev of list) {
+    const d = S.rep.derived[S.events.indexOf(ev)];
+    const h = d.turn ? `${turnLabel()} ${d.turn} · turno di ${sideName(d.active)}` : 'Prima dell\'inizio';
+    if (h !== head) { if (head) out.push('</ul>'); out.push(`<h2 class="lg-turn-h">${esc(h)}</h2><ul class="mo-list">`); head = h; }
+    out.push(momentRow(ev));
+  }
+  if (head) out.push('</ul>');
+  return `<div class="chips"><button type="button" class="chip" data-act="show-all" aria-pressed="${!S.todoOnly}">Tutti (${all.length})</button>
+      <button type="button" class="chip" data-act="show-todo" aria-pressed="${S.todoOnly}">Da completare (${nTodo})</button></div>
+    ${list.length ? out.join('') : '<p class="empty">Niente da completare.</p>'}
+    <div class="row"><button type="button" data-act="summary">Copia riepilogo</button><button type="button" data-act="generate">Genera sticker…</button></div>`;
+}
+
+async function fillThumbs() {
+  const cur = S;
+  const spans = [...S.el.querySelectorAll('[data-img]')];
+  const missing = [...new Set(spans.map((x) => Number(x.dataset.img)))].filter((id) => !thumbs.has(id));
+  const rows = await Promise.all(missing.map((id) => D.getImage(id)));
+  if (S !== cur) return;
+  rows.forEach((row) => { if (row && !thumbs.has(row.id)) thumbs.set(row.id, URL.createObjectURL(row.thumb || row.blob)); });
+  for (const x of spans) if (thumbs.has(Number(x.dataset.img))) x.innerHTML = `<img src="${thumbs.get(Number(x.dataset.img))}" alt="">`;
+}
+
+async function startFlow(side) {
+  await D.updateMatch(S.id, { phase: S.phases[0].key });
+  await add({ type: 'turn-start', data: { initiative: { side, how: 'other', rolls: [], text: '' } } });
+}
+
+async function passFlow() {
+  const here = repHere();
+  if (roundOver(here)) await startFlow(here.firstSide);
+  else {
+    await add({ type: 'player-turn', side: 1 - here.active });
+    await D.updateMatch(S.id, { phase: S.phases[0].key });
+  }
+}
+
+const newMoment = (extra = {}) => add({ type: 'moment', data: { phase: phaseNow(), result: {}, done: false }, ...extra });
+
+// La scelta del file sta fuori da `run`: se Android non avvisa che e' stata annullata, il tavolo non resta bloccato.
+async function shotFlow(camera) {
+  const cur = S;
+  const files = camera ? [await pickImage({ camera: true })].filter(Boolean) : await pickImages();
+  if (!files.length || S !== cur) return;
+  files.sort((a, b) => a.lastModified - b.lastModified);
+  await run(async () => {
+    let id = null, n = 0;
+    for (const f of files) {
+      const img = await preparePhoto(f);
+      id = await newMoment(camera ? {} : { at: f.lastModified });
+      await D.setEventPhoto(id, 'before', img);
+      n++;
+    }
+    if (n === 1) await openMoment(id, 'Salva e torna a scattare');
+    else toast(`${n} foto aggiunte: completale in Momenti`);
+  });
+}
+
+async function noteMomentFlow() {
+  const id = await newMoment();
+  await openMoment(id, 'Salva e torna a scattare');
+  const ev = await D.getMatchEvent(id);
+  const empty = ev && ev.unitRef == null && ev.targetRef == null && !ev.note && !ev.photos && !MO.resultOf(ev).hasAny;
+  if (!empty) return;
+  await D.deleteMatchEvent(id);
+  if (S && S.cursor != null) { S.cursor -= 1; S.inserted -= 1; }
+}
+
+async function openMoment(id, saveLabel) {
+  const phases = S.gamePhases || MO.phasesOf('40k');
+  const r = await momentSheet({ match: S.match, eventId: id, phases, sideName, roundLabel: turnLabel(), saveLabel, animOn: S.photosOn });
+  if (!S) return;
+  if (r === 'delete') {
+    const ev = await D.getMatchEvent(id);
+    if (ev && await confirmSheet({ title: 'Eliminare questo momento?', lines: ['Si eliminano anche le sue foto nell\'app.'], confirmLabel: 'Elimina', danger: true })) {
+      const i = S.events.findIndex((e) => e.id === id);
+      await D.deleteMatchEvent(id);
+      if (S && S.cursor != null && i >= 0 && i < S.cursor) { S.cursor -= 1; S.inserted = Math.max(0, S.inserted - 1); }
+    }
+  } else if (r === 'sticker') {
+    if (LS.isStickerEvent(await D.getMatchEvent(id))) location.hash = `#/anteprima?match=${S.id}&ev=${id}`;
+    else toast('Per lo sticker scegli almeno chi agisce, o il bersaglio e cosa succede');
+  } else if (r === 'anim') {
+    await reload();
+    if (S) await animSheet(id);
+  }
+}
+
+const animSheet = (id) => photoSheet({ match: S.match, events: S.events, units: S.units, eventId: id,
+  title: ML.describeEvent(S.events, S.events.findIndex((e) => e.id === id), S.rep, S.units, describeOpts()) });
 
 const undoDisabled = () => (S.cursor != null ? S.inserted === 0 : S.events.length === 0);
 
@@ -207,10 +369,10 @@ function rosterHTML(here) {
       ${units.length ? `<ul class="list">${units.map((u) => `
         <li class="item tm${side}"><button type="button" class="item-main lg-unit${u.incapacitated ? ' out' : ''}" data-unit-menu="${u.id}">
           <span class="item-name">${esc(u.name)}</span>
-          <span class="item-meta">${u.incapacitated ? 'incapacitato' : (u.max != null ? 'ferite' : 'ferite non tracciate')}</span>
+          <span class="item-meta">${u.incapacitated ? downText() : u.modelsLost ? `${u.modelsLost} ${u.modelsLost === 1 ? 'modello perso' : 'modelli persi'}` : S.phases && u.max == null ? '' : (u.max != null ? 'ferite' : 'ferite non tracciate')}</span>
           ${u.max != null ? `<span class="lg-bar"><i style="width:${Math.round(100 * u.left / u.max)}%"></i></span>` : ''}
           <span class="lg-wounds" data-wounds="${u.id}">${woundsBadge(u)}</span>
-        </button></li>`).join('')}</ul>` : '<p class="empty">Rosa vuota. Aggiungi gli operativi con «+ Dalla squadra» o «+ A mano».</p>'}
+        </button></li>`).join('')}</ul>` : `<p class="empty">Rosa vuota. Aggiungi ${S.phases ? 'le unità con i tasti qui sotto' : 'gli operativi con «+ Dalla squadra» o «+ A mano»'}.</p>`}
       <div class="row">
         <button type="button" data-act="roster-faction" data-side="${side}">+ Dalla ${esc(((S.game && S.game.labels && S.game.labels.faction) || 'fazione')).toLowerCase()}</button>
         <button type="button" data-act="roster-manual" data-side="${side}">+ A mano</button>
@@ -220,7 +382,7 @@ function rosterHTML(here) {
   return `<h2>Rosa</h2>${blocks.join('')}`;
 }
 
-const photoCount = (ev) => (!S.photosOn ? 0 : Object.values(ev.photos || {}).filter((x) => x != null).length);
+const photoCount = (ev, always = ev.type === 'moment') => (!S.photosOn && !always ? 0 : Object.values(ev.photos || {}).filter((x) => x != null).length);
 
 function cronHTML() {
   const { events, rep } = S;
@@ -255,6 +417,12 @@ function onClick(e) {
   if (!S) return;
   const view = e.target.closest('[data-view]');
   if (view) { setView(view.dataset.view); return; }
+  const shot = e.target.closest('[data-shot]');
+  if (shot) { shotFlow(shot.dataset.shot === 'camera').catch((err) => { console.error(err); toast('Errore: ' + err.message); }); return; }
+  const ph = e.target.closest('[data-phase]');
+  if (ph) { run(() => D.updateMatch(S.id, { phase: ph.dataset.phase })); return; }
+  const mo = e.target.closest('[data-moment]');
+  if (mo) { run(() => openMoment(Number(mo.dataset.moment))); return; }
   const um = e.target.closest('[data-unit-menu]');
   if (um) { run(() => unitMenu(Number(um.dataset.unitMenu))); return; }
   const ev = e.target.closest('[data-ev]');
@@ -270,6 +438,12 @@ function onClick(e) {
     note: noteFlow,
     undo: undoFlow,
     'match-menu': matchMenu,
+    start: () => startFlow(side),
+    pass: passFlow,
+    'moment-note': noteMomentFlow,
+    'show-all': async () => { S.todoOnly = false; },
+    'show-todo': async () => { S.todoOnly = true; },
+    generate: generateFlow,
     summary: showSummary,
     'end-insert': async () => { S.cursor = null; S.inserted = 0; },
     reopen: async () => { await D.endMatch(S.id, false); },
@@ -283,7 +457,7 @@ function onClick(e) {
 
 function setView(v) {
   S.view = v;
-  history.replaceState(null, '', `#/log?m=${S.id}${v === 'cron' ? '&v=cron' : ''}`);
+  history.replaceState(null, '', `#/log?m=${S.id}${v === 'tavolo' ? '' : '&v=' + v}`);
   draw();
 }
 
@@ -425,6 +599,9 @@ async function noteFlow() {
 
 async function undoFlow() {
   const idx = S.cursor != null ? S.cursor - 1 : null;
+  const last = S.events[idx ?? S.events.length - 1];
+  if (last && last.type === 'moment' && photoCount(last, true)
+    && !await confirmSheet({ title: 'Annullare l\'ultimo momento?', lines: ['Si elimina anche la sua foto nell\'app.'], confirmLabel: 'Elimina', danger: true })) return;
   const ev = await D.undoMatchEvent(S.id, idx);
   if (!ev) return;
   if (S.cursor != null) { S.cursor = Math.max(0, S.cursor - 1); S.inserted = Math.max(0, S.inserted - 1); }
@@ -476,11 +653,13 @@ async function unitMenu(id) {
       if (f) await D.updateMatchUnit(id, { name: f.name });
     }) },
     st && st.incapacitated
-      ? { label: 'Rimetti in gioco (toglie «incapacitato»)', run: () => run(async () => {
+      ? { label: `Rimetti in gioco (toglie «${downText()}»)`, run: () => run(async () => {
         const ev = S.events.find((e) => e.type === 'incapacitated' && e.unitRef === id);
+        const mo = S.events.find((e) => e.type === 'moment' && e.targetRef === id && MO.resultOf(e).destroyed);
+        if (!ev && mo) await D.updateMatchEvent(mo.id, { data: { ...mo.data, result: { ...mo.data.result, destroyed: false } } });
         if (ev) await D.deleteMatchEvent(ev.id, { cascade: false });
       }) }
-      : { label: 'Segna incapacitato', run: () => run(async () => { await add({ type: 'incapacitated', unitRef: id, data: {} }); }) },
+      : { label: `Segna ${downText()}`, run: () => run(async () => { await add({ type: 'incapacitated', unitRef: id, data: {} }); }) },
     { label: 'Rimuovi dalla rosa', danger: true, run: () => run(async () => {
       const ok = await D.removeMatchUnit(id);
       toast(ok ? 'Tolto dalla rosa' : 'Ha voci nel log: eliminale prima');
@@ -499,9 +678,8 @@ async function eventMenu(i) {
     items.push({ label: 'Crea sticker', run: () => { location.hash = `#/anteprima?match=${S.id}&ev=${ev.id}`; } });
   }
   // Foto prima/dopo e testo per l'animazione (Passo 19): solo sulle azioni.
-  if (S.photosOn && ev.type === 'action' && ev.id != null) {
-    items.push({ label: 'Foto e animazione…', run: () => run(() => photoSheet({ match: S.match, events: S.events, units: S.units, eventId: ev.id,
-      title: ML.describeEvent(S.events, i, S.rep, S.units, describeOpts()) })) });
+  if (S.photosOn && (ev.type === 'action' || ev.type === 'moment') && ev.id != null) {
+    items.push({ label: 'Foto e animazione…', run: () => run(() => animSheet(ev.id)) });
   }
   items.push({ label: 'Modifica', run: () => run(() => editEvent(ev)) });
   if (isRebuild()) {
@@ -528,6 +706,7 @@ const unitSelect = (name, label, value, { none = false } = {}) => ({
 const refOf = (s) => (s === '' || s == null ? null : Number(s));
 
 async function editEvent(ev) {
+  if (ev.type === 'moment') { await openMoment(ev.id); return; }
   const data = ev.data || {};
   let fields = [];
   switch (ev.type) {
@@ -546,6 +725,7 @@ async function editEvent(ev) {
       fields = [unitSelect('unit', 'Chi lo causa', ev.unitRef, { none: true }), unitSelect('target', 'Bersaglio', ev.targetRef), { name: 'amount', label: 'Ferite inflitte', type: 'text', value: String(data.amount ?? 0) }];
       break;
     case 'score': fields = scoreFields(ev); break;
+    case 'player-turn': fields = [{ name: 'side', label: 'Di chi è il turno?', type: 'select', value: String(ev.side ?? 0), options: [0, 1].map((i) => ({ value: String(i), label: sideName(i) })) }]; break;
     case 'note': fields = [{ name: 'note', label: 'Testo', type: 'text', value: ev.note || '' }]; break;
     default: toast('Questa voce non si può modificare'); return;
   }
@@ -578,6 +758,7 @@ async function editEvent(ev) {
       changes.side = Number(v.side); changes.data = { ...data, points: pts, reason: v.reason };
       break;
     }
+    case 'player-turn': changes.side = Number(v.side); break;
     case 'note': changes.note = v.note; break;
     default: break;
   }
@@ -588,14 +769,14 @@ async function editEvent(ev) {
 // ---------- partita ----------
 
 async function showSummary() {
-  textSheet({ title: 'Riepilogo', text: ML.summarize(S.match, S.units, S.events, S.rep, { sideName }) });
+  textSheet({ title: 'Riepilogo', text: ML.summarize(matchForText(), S.units, S.events, S.rep, { sideName }) });
 }
 
 // "Esporta PDF…" (Passo 13): il log in un PDF (stesso contenuto del riepilogo, impaginato) da salvare in Download o
 // condividere con la share sheet di Android. Il PDF e' sempre in Download (la cartella dedicata e' solo per gli sticker).
 async function exportPdfFlow() {
   if (!S.events.length) { toast('Il log è vuoto: non c\'è niente da esportare'); return; }
-  const blob = new Blob([buildLogPdf(S.match, S.units, S.events, S.rep, { sideName })], { type: 'application/pdf' });
+  const blob = new Blob([buildLogPdf(matchForText(), S.units, S.events, S.rep, { sideName })], { type: 'application/pdf' });
   const name = logPdfFilename(S.match.name || [0, 1].map(sideName).join(' vs '));
   const v = await pickSheet({
     title: 'Esporta il log in PDF',
@@ -708,6 +889,11 @@ async function matchMenu() {
       await D.setPhotosEnabled(S.match.gameId, on);
       toast(on ? 'Foto e animazione riattivate' : 'Foto e animazione disattivate: le foto già fatte restano');
     }) },
+    ...(S.gamePhases ? [{ label: S.phases ? 'Usa il Tavolo classico (senza «Scatta»)' : 'Usa il Tavolo con «Scatta»', run: () => run(async () => {
+      const on = !S.phases;
+      await D.setMomentsEnabled(S.match.gameId, on);
+      toast(on ? 'Tavolo con «Scatta»' : 'Tavolo classico: momenti e foto restano in Cronologia');
+    }) }] : []),
     { label: 'Copia riepilogo', run: () => run(showSummary) },
     { label: 'Esporta PDF…', run: () => run(exportPdfFlow) },
     { label: 'Genera sticker della partita…', run: () => run(generateFlow) },

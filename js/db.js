@@ -1185,7 +1185,7 @@ export async function addMatchEvent(matchId, ev, pos = null) {
     const units = await listMatchUnits(matchId);
     const events = await listMatchEvents(matchId);
     const p = pos == null ? events.length : Math.max(0, Math.min(pos, events.length));
-    const row = ML.completeEvent({ ...ev, matchId, turn: 0, at: m.mode === 'rebuild' ? null : Date.now() }, units);
+    const row = ML.completeEvent({ ...ev, matchId, turn: 0, at: ev.at ?? (m.mode === 'rebuild' ? null : Date.now()) }, units);
     // fa posto: gli eventi da p in poi scalano di 1
     for (let i = events.length - 1; i >= p; i--) await db.matchEvents.update(events[i].id, { seq: events[i].seq + 1 });
     row.seq = p + 1;
@@ -1269,13 +1269,16 @@ async function deletePhotosOf(events) {
 }
 
 // Interruttore per gioco: settings.photosOff = [gameId]. Nasconde soltanto, foto e testi restano.
-export async function photosEnabled(gameId) {
-  return !(await getSetting('photosOff', [])).includes(gameId ?? null);
+// Lo stesso per il tavolo con "Scatta" di 40k e The Old World (Passo 20): settings.momentsOff.
+const enabledFor = async (key, gameId) => !(await getSetting(key, [])).includes(gameId ?? null);
+async function setEnabledFor(key, gameId, on) {
+  const off = (await getSetting(key, [])).filter((x) => x !== (gameId ?? null));
+  await setSetting(key, on ? off : [...off, gameId ?? null]);
 }
-export async function setPhotosEnabled(gameId, on) {
-  const off = (await getSetting('photosOff', [])).filter((x) => x !== (gameId ?? null));
-  await setSetting('photosOff', on ? off : [...off, gameId ?? null]);
-}
+export const photosEnabled = (gameId) => enabledFor('photosOff', gameId);
+export const setPhotosEnabled = (gameId, on) => setEnabledFor('photosOff', gameId, on);
+export const momentsEnabled = (gameId) => enabledFor('momentsOff', gameId);
+export const setMomentsEnabled = (gameId, on) => setEnabledFor('momentsOff', gameId, on);
 
 export const getMatchEvent = (id) => db.matchEvents.get(id);
 

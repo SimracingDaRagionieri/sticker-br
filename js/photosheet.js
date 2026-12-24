@@ -25,7 +25,7 @@ function scaled(bmp, side) {
 }
 const jpeg = (c, q) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('foto non salvabile'))), 'image/jpeg', q));
 
-async function preparePhoto(file) {
+export async function preparePhoto(file) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (err) { console.error(err); throw new Error('foto non leggibile'); }
   try {

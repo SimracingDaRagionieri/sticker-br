@@ -61,8 +61,9 @@ export function buildLogPdf(match, units, events, rep, { sideName, now = new Dat
       for (const u of mine) {
         const st = state(u);
         let right = 'ferite non tracciate';
-        if (st && st.incapacitated) right = 'incapacitato';
+        if (st && st.incapacitated) right = st.destroyed ? 'distrutta' : 'incapacitato';
         else if (st && st.max != null) right = `${st.left}/${st.max} ferite`;
+        if (st && st.modelsLost && !st.incapacitated) right = `${st.modelsLost} ${st.modelsLost === 1 ? 'modello perso' : 'modelli persi'}${st.max != null ? ` · ${right}` : ''}`;
         pdf.row([{ text: u.name, x: 12 }, { text: right, align: 'right', bold: !!(st && st.incapacitated), color: st && st.incapacitated ? RED : null }], { size: 10, gap: 0.5 });
       }
       pdf.space(4);
@@ -88,6 +89,7 @@ export function buildLogPdf(match, units, events, rep, { sideName, now = new Dat
         if (e.ini) pdf.text(`Iniziativa: ${e.ini}`, { size: 10, color: GRAY, gap: 3, keepWithNext: 24 });
         else pdf.space(3);
         break;
+      case 'player-turn':
       case 'activation':
         pdf.text(e.text, { size: 10.5, bold: true, indent: 8, gap: 1, keepWithNext: 14, color: bar, bar });
         break;

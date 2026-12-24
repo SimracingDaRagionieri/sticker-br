@@ -4,6 +4,7 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 
 ## Stato di avanzamento (aggiornato al 24/12/2026)
 
+- PASSO 20 ("Scatta": foto e appunto insieme per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v29'. Dettaglio nella sezione "Passo 20" in fondo. Test nuovi: `node tests/moments-test.mjs`, `python3 tests/ui-scatta-test.py`.
 - 24/12/2026, CACHE_VERSION 'v28' (richiesta di Vando): nel Tavolo del Log le "Ultime voci" si toccano e aprono lo stesso menu della Cronologia, compreso "Foto e animazione…". Prove in `tests/ui-foto-test.py`.
 - PASSO 19 (Foto prima/dopo per l'animazione, PROVA della partita guidata) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v27' (v26: solo Condividi; v27: percorso per Higgsfield). Dettaglio nella sezione "Passo 19" in fondo. Test nuovi: `node tests/animprompt-test.mjs`, `python3 tests/ui-foto-test.py`. Il resto della partita guidata si progetta dopo la prova di Manu.
 - PASSO 18 (Importa partita dalla KT Companion) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v25'. Log > "Importa dalla KT Companion". Nella companion serve il pulsante "Esporta per Sticker Battle Report" (PR 41 del repo kill-team-companion, da unire). Dettaglio nella sezione "Passo 18" in fondo. Test nuovi: `node tests/ktcimport-test.mjs`, `python3 tests/ui-ktcimport-test.py` (file di prova da `tests/ktcsample.mjs`, nomi inventati).
@@ -617,3 +618,23 @@ VERIFICA SUL TELEFONO (Passo 19):
 3. "Apri Higgsfield" > Video > Kling 3.0 o 4.0: Prima come Start frame, Dopo come End frame, incolla il testo. Il video parte dalla prima e finisce sulla seconda? Il testo in italiano e' capito?
 4. Ripeti con uno Shoot con danni.
 5. Facoltativo: "Condividi…" > Gemini: arrivano le due foto e il testo?
+
+### Passo 20 – "Scatta" per 40k e The Old World (FATTO, da provare sul telefono)
+
+Richiesta di Vando (24/12/2026): in 40k e The Old World Manu fatica a fare le foto e insieme prendere appunti per il battle report. Bozza approvata da Vando. Kill Team resta com'e'.
+
+- Quali giochi: dal nome (`phasesOf` in `js/moments.js`: "40k"/"40,000"/"40.000", "Old World"). Fasi 40k: Comando, Movimento, Tiro, Carica, Combattimento; The Old World: Strategia, Movimento, Tiro, Combattimento.
+- Tavolo: "Chi gioca per primo?", poi round e turno del giocatore, fase che resta scelta (`matches.phase`), "Scatta" (fotocamera, `capture`), "Dalla galleria" (anche piu' foto: un momento per foto, in ordine di scatto, nel turno e nella fase scelti), "Solo appunto", "Punti", "Annulla ultima voce" (conferma se toglie una foto), "Passa il turno" (dopo il secondo giocatore: round nuovo, stesso primo giocatore). Il turno di gioco qui si chiama "Round".
+- Dopo lo scatto (`js/momentsheet.js`): la foto e' gia' salvata; fase, foto dopo, chi, contro ("Scambia" per reazioni e combattimenti, "+ Unità" aggiunge alla rosa), cosa succede (nessun effetto, modelli persi, ferite, distrutta), appunto. Tutto facoltativo. "Completa dopo" (o chiudere) tiene quanto gia' segnato.
+- Scheda "Momenti": tutti o solo "Da completare", per round e turno; tocco = pannello, con "Crea sticker", "Foto da animare…" (Passo 19) ed "Elimina"; sotto, "Copia riepilogo" e "Genera sticker…".
+- Dati: evento `moment` = `{ unitRef, targetRef, note, photos, data: { phase, result: { none, models, wounds, destroyed }, done } }` ed evento `player-turn` = `{ side }`. Il replay ricava `active`, `firstSide`, modelli persi, ferite rimaste, unita' distrutte. Nessuna tabella nuova: il backup li comprende.
+- Sticker: bersaglio + esito = "Risultato" ("-5 modelli", "-2 ferite", "DISTRUTTA"); solo chi agisce = "Azione" col nome della fase; altrimenti nessuno.
+- Tornare indietro: menu ⋮ della partita > "Usa il Tavolo classico (senza «Scatta»)" (`settings.momentsOff`, per gioco).
+- Scelte in attesa di Manu: fotocamera dell'app o normale, modelli persi o ferite. Per ora ci sono entrambe.
+- Limiti: la foto scattata dall'app puo' non comparire nella galleria (si salva da "Foto da animare…"), max 1920 px; se Android chiude Chrome mentre la fotocamera e' aperta lo scatto si perde (in quel caso fotocamera normale + "Dalla galleria"); non si segna quanti modelli restano.
+
+VERIFICA SUL TELEFONO (Passo 20):
+1. Log > partita di 40k o Old World > chi gioca per primo > fase > "Scatta": si apre la fotocamera? La foto torna nell'app?
+2. Segna chi, contro, modelli persi e un appunto a voce, "Salva e torna a scattare". Poi un altro scatto con "Completa dopo".
+3. "Passa il turno", poi "Dalla galleria" con piu' foto.
+4. Momenti > "Da completare": completa, poi "Copia riepilogo" e "Genera sticker…".

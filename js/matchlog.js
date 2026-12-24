@@ -17,6 +17,11 @@
 //
 // Rosa (matchUnits): { id, matchId, side, unitId|null, name, maxWounds|null, note }.
 
+//   player-turn   side = di chi e' il turno (40k e The Old World, Passo 20)
+//   moment        foto + appunto (40k e The Old World, Passo 20): vedi js/moments.js
+
+import { momentText, resultOf } from './moments.js';
+
 // Colori dei due team (Passo 14). `hex` = sul tema scuro dell'app (contrasto >= 4,5:1 su #1c1c1c), `pdf` = versione piu' scura
 // per la carta bianca. Salvati per partita come `matches.sides[i].color` (la chiave); senza scelta: blu e arancione.
 export const TEAM_COLORS = [
@@ -48,7 +53,7 @@ export function teamColors(match) {
   return out;
 }
 
-export const EVENT_TYPES = ['turn-start', 'activation', 'action', 'attack', 'damage', 'incapacitated', 'score', 'note'];
+export const EVENT_TYPES = ['turn-start', 'activation', 'action', 'attack', 'damage', 'incapacitated', 'score', 'note', 'player-turn', 'moment'];
 
 // Ferite massime valide: intero > 0 (il PDF le da' come stringa "9"); altrimenti null = tracciamento spento.
 export function parseWounds(v) {
@@ -81,20 +86,21 @@ const key = (ev, i) => (ev.id != null ? ev.id : 'i' + i);
 //   turn       numero dell'ultimo turn-start (0 = prima del primo turno)
 //   turns      [{ n, index, side?, initiative }] uno per turn-start
 //   score      [punti lato 0, punti lato 1, ...] (lunghezza = massimo lato visto + 1, minimo 2)
-//   derived    array parallelo agli eventi: { turn, side, woundsLeft?, applied? }
+//   derived    array parallelo agli eventi: { turn, side, active, woundsLeft?, applied? }
+//   active     lato che sta giocando il suo turno (null = prima del primo turno); firstSide = chi ha giocato per primo nel round
 //   warnings   [{ index, code, message }]  (avvisi, mai blocchi)
 //   proposals  id delle unita' a 0 ferite non ancora incapacitate (da proporre)
 export function replay(units, events, { upTo = events.length, dismissed = [] } = {}) {
   const st = new Map();
   for (const u of units) {
     const max = parseWounds(u.maxWounds);
-    st.set(u.id, { id: u.id, side: u.side, name: u.name, max, left: max, incapacitated: false, incapIndex: -1, damageTaken: 0 });
+    st.set(u.id, { id: u.id, side: u.side, name: u.name, max, left: max, incapacitated: false, incapIndex: -1, damageTaken: 0, modelsLost: 0, destroyed: false });
   }
   const derived = [];
   const warnings = [];
   const turns = [];
   const score = [0, 0];
-  let turn = 0;
+  let turn = 0, active = null, firstSide = null;
   const warn = (index, code, message) => warnings.push({ index, code, message });
   const n = Math.min(upTo, events.length);
 
@@ -112,6 +118,7 @@ export function replay(units, events, { upTo = events.length, dismissed = [] } =
         const ini = data.initiative || null;
         d.side = ini && ini.side != null ? ini.side : null;
         turns.push({ n: turn, index: i, initiative: ini });
+        firstSide = active = d.side ?? 0;
         break;
       }
       case 'activation': {
@@ -156,9 +163,26 @@ export function replay(units, events, { upTo = events.length, dismissed = [] } =
         if (side != null) { while (score.length <= side) score.push(0); score[side] += pts; }
         break;
       }
+      case 'player-turn':
+        if (ev.side === 0 || ev.side === 1) active = ev.side;
+        break;
+      case 'moment': {
+        if (!unit) d.side = active;
+        if (ev.unitRef != null && !unit) warn(i, 'unit-missing', 'Unità non più nella rosa');
+        const t = ev.targetRef != null ? st.get(ev.targetRef) : null;
+        if (ev.targetRef != null && !t) warn(i, 'target-missing', 'Bersaglio non più nella rosa');
+        if (!t) break;
+        const r = resultOf(ev);
+        t.modelsLost += r.models;
+        t.damageTaken += r.wounds;
+        if (t.max != null && r.wounds) { t.left = Math.max(0, t.left - r.wounds); d.woundsLeft = t.left; }
+        if (r.destroyed && !t.incapacitated) { t.incapacitated = true; t.destroyed = true; t.incapIndex = i; }
+        break;
+      }
       default:
         break; // note e tipi sconosciuti: nessun effetto sullo stato
     }
+    d.active = active;
     derived.push(d);
   }
 
@@ -166,7 +190,7 @@ export function replay(units, events, { upTo = events.length, dismissed = [] } =
   for (const u of st.values()) {
     if (u.max != null && u.left === 0 && !u.incapacitated && !dismissed.includes(u.id)) proposals.push(u.id);
   }
-  return { units: st, turn, turns, score, derived, warnings, proposals };
+  return { units: st, turn, turns, active, firstSide, score, derived, warnings, proposals };
 }
 
 // Stato come sarebbe prima di un certo indice (serve per inserire "in mezzo": chi è incapacitato a quel punto).
@@ -283,6 +307,8 @@ export function describeEvent(events, index, rep, units, { sideName, turnLabel =
       return `${who} ${p >= 0 ? '+' : ''}${p} punti${data.reason ? ` (${data.reason})` : ''}`;
     }
     case 'note': return ev.note || 'Nota';
+    case 'player-turn': return `Turno di ${sideName ? sideName(ev.side ?? 0) : `Lato ${(ev.side ?? 0) + 1}`}`;
+    case 'moment': return momentText(ev, nm);
     default: return ev.type;
   }
 }

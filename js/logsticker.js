@@ -10,6 +10,7 @@
 
 import { logStickerFilename } from './export.js';
 import { parseSigned, teamColors } from './matchlog.js';
+import { momentStickerType, momentResultTexts, phaseLabel, resultOf } from './moments.js';
 
 export const STICKER_TYPES = ['activation', 'action', 'result', 'score'];
 export const TYPE_LABELS = { activation: 'Attivazioni', action: 'Azioni', result: 'Risultati', score: 'Punti' };
@@ -17,7 +18,9 @@ export const TYPE_OF_EVENT = { activation: 'activation', action: 'action', damag
 // Tipo di template da usare per ogni tipo di voce (i punti usano il template "Risultato").
 export const TEMPLATE_KIND = { activation: 'activation', action: 'action', result: 'result', score: 'result' };
 
-export const isStickerEvent = (ev) => !!ev && ev.type in TYPE_OF_EVENT;
+// Tipo di sticker di un evento (null = nessuno). I momenti di 40k/Old World dipendono da cosa e' stato segnato.
+export const stickerTypeOf = (ev) => (!ev ? null : ev.type === 'moment' ? momentStickerType(ev) : TYPE_OF_EVENT[ev.type] || null);
+export const isStickerEvent = (ev) => stickerTypeOf(ev) != null;
 
 const noNegZero = (n) => (Object.is(n, -0) ? 0 : n);
 
@@ -106,10 +109,19 @@ export function itemFor(match, units, events, rep, index) {
   };
   const data = ev.data || {};
   const base = { index, id: ev.id ?? null, seq: ev.seq, side: ev.side ?? null, event: ev };
-  const type = TYPE_OF_EVENT[ev.type];
+  const type = stickerTypeOf(ev);
   const common = { ...base, type, templateKind: TEMPLATE_KIND[type], unitName: nm(ev.unitRef), unitLibId: libId(ev.unitRef), factionName: factionOf(ev.side),
     unitSide: sideOfRef(ev.unitRef) ?? ev.side ?? null };
 
+  if (ev.type === 'moment') {
+    const phase = phaseLabel(data.phase) || 'Azione';
+    if (type === 'action') return { ...common, weaponName: '', weaponLibId: null, actionName: phase, actionLibId: null, parts: [common.unitName, phase] };
+    const r = resultOf(ev);
+    const d = (rep && rep.derived && rep.derived[index]) || {};
+    return { ...common, weaponName: '', weaponLibId: null, actionName: '', actionLibId: null,
+      targetName: nm(ev.targetRef), targetLibId: libId(ev.targetRef), targetSide: sideOfRef(ev.targetRef), ...momentResultTexts(ev, d.woundsLeft ?? null),
+      parts: [nm(ev.targetRef), r.models ? `mod${r.models}` : '', r.wounds ? `dmg${r.wounds}` : '', r.destroyed ? 'distrutta' : ''].filter(Boolean) };
+  }
   if (type === 'activation') {
     const w = weaponOfActivation(events, index);
     return { ...common, weaponName: w.weaponName, weaponLibId: w.weaponId, actionName: '', actionLibId: null,
@@ -146,7 +158,7 @@ export function buildItems(match, units, events, rep, types = STICKER_TYPES) {
   const want = new Set(types);
   const out = [];
   for (let i = 0; i < events.length; i++) {
-    const t = TYPE_OF_EVENT[events[i].type];
+    const t = stickerTypeOf(events[i]);
     if (!t || !want.has(t)) continue;
     out.push(itemFor(match, units, events, rep, i));
   }
@@ -156,7 +168,7 @@ export function buildItems(match, units, events, rep, types = STICKER_TYPES) {
 // Quante voci per tipo (per le spunte del pannello "Genera").
 export function countByType(events) {
   const c = { activation: 0, action: 0, result: 0, score: 0 };
-  for (const e of events) { const t = TYPE_OF_EVENT[e.type]; if (t) c[t]++; }
+  for (const e of events) { const t = stickerTypeOf(e); if (t) c[t]++; }
   return c;
 }
 
@@ -166,7 +178,7 @@ export const itemFilename = (match, item) => logStickerFilename((match && match.
 export function itemLabel(item) {
   if (item.type === 'activation') return [item.unitName, item.weaponName].filter(Boolean).join(' · ') || 'Attivazione';
   if (item.type === 'action') return [item.unitName, item.actionName].filter(Boolean).join(' · ') || 'Azione';
-  if (item.type === 'result') return `${item.targetName || '?'} ${item.damageLeftText}${item.statusText ? ' · ' + item.statusText : ''}`;
+  if (item.type === 'result') return [[item.targetName || '?', item.damageLeftText].filter(Boolean).join(' '), item.statusText].filter(Boolean).join(' · ');
   return `${item.targetName} ${item.damageLeftText}`;
 }
 
