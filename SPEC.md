@@ -2,8 +2,9 @@
 
 Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli passi fanno riferimento alle sezioni 2–4.
 
-## Stato di avanzamento (aggiornato al 24/12/2026)
+## Stato di avanzamento (aggiornato al 25/12/2026)
 
+- PASSO 23 (Importa lista, armi e azioni pronte al Tavolo, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v34'. Dettaglio nella sezione "Passo 23" in fondo. Test nuovi: `node tests/list-test.mjs`, `python3 tests/ui-lista-test.py`.
 - 24/12/2026, CACHE_VERSION 'v30' (risposta di Manu: Kill Team va lasciato com'era): "Foto e animazione…" (Passo 19) parte SPENTO per Kill Team, anche su chi aveva gia' la v29. Si riaccende dal menu ⋮ della partita (`settings.photosOn` = elenco di gameId). Foto e testi gia' salvati restano nel database e ricompaiono riaccendendo. Restano toccabili le "Ultime voci". 40k e The Old World non cambiano.
 - 25/12/2026, CACHE_VERSION 'v33' (richiesta di Vando: fotocamera normale, perche' altrimenti si perde qualita'): le foto restano gli ORIGINALI, byte per byte, in tutti i percorsi ("Foto della partita…", "Scatta", "Foto e animazione…") ed escono cosi' da pacchetto, salvataggio e condivisione; prima erano ridotte a 1920 px. Solo la miniatura e' ridotta. Le foto aggiunte prima della v33 restano ridotte: vanno tolte e riaggiunte. Il backup cresce di circa 3-5 MB a foto (provato in Chrome su PC con 60 foto da 5 MB, 300 MB: salva e si rilegge; sul telefono da verificare).
 - PASSO 22 (Pacchetto per il video, scaletta e testo per l'IA, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v32'. Dettaglio nella sezione "Passo 22" in fondo.
@@ -673,3 +674,20 @@ Seconda parte della proposta approvata da Vando il 24/12/2026. Momenti > "Per il
 VERIFICA SUL TELEFONO (Passo 22):
 1. Momenti > "Pacchetto per il video…" > "Salva tutto": arrivano tutti i file? In InShot si vedono in ordine?
 2. "Copia per l'IA", incollare in ChatGPT/Gemini: il copione rispetta i fatti?
+
+### Passo 23 – Importa lista, armi e azioni pronte (FATTO, da provare sul telefono)
+
+Richiesta di Vando e Manu (25/12/2026), per 40k e The Old World: dalla lista ogni unita' e le sue armi diventano selezionabili per dire che hanno fatto un'azione; azioni comuni pronte, con la possibilita' di salvarne altre; il resto lo scrive Manu nelle note. Kill Team non cambia.
+
+- "Importa lista…" (Rosa e Tavolo, uno per lato): si incolla il testo, si controlla (`js/listsheet.js`: nome, armi accese/spente, "+ Arma", "+ Unità", togli), si conferma. "Togli prima le unità già in rosa" lascia quelle gia' citate nel log.
+- Lettura (`js/listparse.js`, puro). 40k: testo dell'app ufficiale, anche senza rientri. The Old World: app diverse, quindi nessun formato fisso: riga coi punti = unita', quello che sta sotto o dopo = equipaggiamento; senza punti, riga senza pallino = unita'. Cio' che non sembra un'arma (scudi, armature, stendardi, potenziamenti) arriva spento, non sparisce.
+- Unita' con lo stesso nome: numerate tutte ("Nome 1", "Nome 2"). "Attached Unit" del 40k: unita' separate, con la nota "con <compagni>".
+- Tavolo: chi agisce > azione > con cosa (anche piu' armi) > contro > appunto > "Salva", oppure il numero dei modelli persi. Obbligatorio solo chi agisce (o il bersaglio). Un'azione di una fase successiva fa avanzare la fase da sola (non nelle reazioni con "Scambia").
+- Azioni pronte (`presetActions` in `js/moments.js`): create in Libreria una volta sola per gioco, alla prima partita aperta (`settings.presetActions`); si rinominano, si eliminano o prendono un PNG da Azioni. "+ Altra" ne salva una nuova.
+- Dati: `matchUnits.weapons = [nomi]`; `moment` con `actionId` e `data.{ actionName, actionPhase, weapons }`. Lo sticker "Azione" usa il nome dell'azione (e il suo PNG se c'e').
+- Limiti: solo testo incollato (niente PDF, foto o file); per The Old World provato su formati ricostruiti, non su liste vere. Le liste vere non vanno nel repo: `tests/listsample.mjs` ha nomi inventati.
+
+VERIFICA SUL TELEFONO (Passo 23):
+1. App ufficiale di 40k > esporta la lista > incolla in "Importa lista…": unita' e armi giuste?
+2. Lo stesso con una lista vera di The Old World.
+3. Un turno intero con azione, arma, bersaglio e appunto; "+ Altra" e poi una partita nuova: l'azione c'e' ancora?

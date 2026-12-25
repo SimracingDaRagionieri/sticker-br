@@ -717,7 +717,7 @@ export async function addAction(gameId, name, accentColor = null, extra = {}) {
   return db.transaction('rw', db.actions, db.images, async () => {
     const id = await db.actions.add({
       gameId: gameId ?? null, name: cleanName(name), label: cleanLabel(extra.label), mode, imageId: null,
-      accentColor: cleanColor(accentColor), fav: 0, lastUsed: 0
+      accentColor: cleanColor(accentColor), fav: 0, lastUsed: 0, ...('phase' in extra ? { phase: extra.phase } : {})
     });
     if (extra.image) await setActionImage(id, extra.image.blob, extra.image.width, extra.image.height, extra.image.thumb);
     return id;
@@ -1039,6 +1039,7 @@ export async function saveTeam(opts) {
 // quindi eliminare giochi/fazioni/miniature/azioni/armi non tocca il log (i riferimenti mancanti si ignorano).
 
 import * as ML from './matchlog.js';
+import { presetActions, phasesOf } from './moments.js';
 
 const MATCH_TABLES = () => [db.matches, db.matchUnits, db.matchEvents];
 
@@ -1105,13 +1106,46 @@ export async function duplicateMatchRoster(id) {
 }
 
 // Aggiunge alla rosa. Se il nome esiste gia' nello stesso lato aggiunge un numero ("Intercessor 2").
-export async function addMatchUnit(matchId, { side, unitId = null, name, maxWounds = null, note = '' }) {
+export async function addMatchUnit(matchId, { side, unitId = null, name, maxWounds = null, note = '', weapons = [] }) {
   const nm = String(name || '').trim();
   if (!nm) throw new Error('Il nome non può essere vuoto');
   return db.transaction('rw', db.matchUnits, async () => {
     const same = await db.matchUnits.where('matchId').equals(matchId).filter((u) => u.side === side).toArray();
-    return db.matchUnits.add({ matchId, side, unitId, name: ML.uniqueRosterName(same.map((u) => u.name), nm), maxWounds: ML.parseWounds(maxWounds), note });
+    return db.matchUnits.add({ matchId, side, unitId, name: ML.uniqueRosterName(same.map((u) => u.name), nm), maxWounds: ML.parseWounds(maxWounds), note, ...(weapons.length ? { weapons } : {}) });
   });
+}
+
+// Lista importata (Passo 23): tutta in una volta. units = [{ name, note, weapons }]; replace = toglie prima le unita' mai
+// citate nel log. La fazione si scrive solo se manca. Restituisce quante unita' sono entrate.
+export async function importList(matchId, side, { units, faction = '', replace = false }) {
+  return db.transaction('rw', MATCH_TABLES(), async () => {
+    if (replace) for (const u of await listMatchUnits(matchId)) if (u.side === side && !(await countUnitEvents(matchId, u.id))) await db.matchUnits.delete(u.id);
+    for (const u of units) await addMatchUnit(matchId, { ...u, side });
+    const m = await db.matches.get(matchId);
+    const s = (m.sides || [])[side] || {};
+    if (faction && !s.factionName) await db.matches.update(matchId, { sides: m.sides.map((x, i) => (i === side ? { ...x, factionName: faction } : x)) });
+    return units.length;
+  });
+}
+
+// Azioni del Tavolo di 40k e The Old World (Passo 23), nell'ordine delle fasi. Le pronte si creano una volta sola per
+// gioco, alla prima partita aperta (settings.presetActions = [gameId]): se poi si eliminano non tornano.
+export async function tableActions(gameId, gameName) {
+  const phases = (phasesOf(gameName) || []).map((p) => p.key);
+  if (gameId != null) {
+    await db.transaction('rw', db.games, db.actions, db.settings, async () => {
+      const done = await getSetting('presetActions', []);
+      if (done.includes(gameId) || !(await db.games.get(gameId))) return;
+      for (const p of presetActions(gameName)) {
+        const same = await findActionByName(gameId, p.name);
+        if (same) await db.actions.update(same.id, { phase: p.phase });
+        else await db.actions.add({ gameId, name: p.name, label: null, mode: 'generated', imageId: null, accentColor: null, fav: 0, lastUsed: 0, phase: p.phase });
+      }
+      await setSetting('presetActions', [...done, gameId]);
+    });
+  }
+  const rank = (a) => { const i = phases.indexOf(a.phase); return i < 0 ? phases.length : i; };
+  return (await listActions(gameId)).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
 }
 
 // Aggiunge molte miniature della fazione in un colpo (nome e units.stats.wounds copiati).

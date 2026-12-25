@@ -17,7 +17,10 @@ import { pickImage, pickImages } from '../crop.js';
 import * as MO from '../moments.js';
 import { momentSheet } from '../momentsheet.js';
 import * as PM from '../photomatch.js';
+import { listSheet } from '../listsheet.js';
+import { parseManual } from '../listparse.js';
 
+const emptyQuick = (swap = false) => ({ swap, unit: null, action: null, weapons: [], target: null, note: '' });
 let S = null; // stato della schermata aperta
 const thumbs = new Map(); // id immagine -> URL della miniatura (Momenti); liberati uscendo dalla schermata
 
@@ -49,8 +52,9 @@ export async function renderMatch(el, id, query) {
   const match = await D.getMatch(id);
   if (!match) { el.innerHTML = '<p class="empty">Partita non trovata.</p><p><a href="#/log">Torna al Log</a></p>'; return; }
   const game = match.gameId != null ? await D.getGame(match.gameId) : null;
-  S = { el, id, game, view: ['cron', 'mom'].includes(query.get('v')) ? query.get('v') : 'tavolo', todoOnly: false, cursor: null, inserted: 0, busy: false, q: { swap: false, unit: null, target: null }, ph: null, match, units: [], events: [], rep: null };
+  S = { el, id, game, view: ['cron', 'mom'].includes(query.get('v')) ? query.get('v') : 'tavolo', todoOnly: false, cursor: null, inserted: 0, busy: false, q: emptyQuick(), actions: [], ph: null, match, units: [], events: [], rep: null };
   el.addEventListener('click', onClick);
+  el.addEventListener('input', (e) => { if (S && 'quickText' in e.target.dataset) S.q.note = e.target.value; });
   await reload();
   draw();
 }
@@ -67,7 +71,9 @@ async function reload() {
   // Tavolo con "Scatta" (Passo 20): solo per 40k e The Old World, salvo interruttore spento.
   const gamePhases = MO.phasesOf(S.game ? S.game.name : st.match.gameName);
   const momentsOn = !!gamePhases && await D.momentsEnabled(st.match.gameId);
+  const actions = momentsOn ? await D.tableActions(st.match.gameId, S.game ? S.game.name : st.match.gameName) : [];
   if (S !== cur) return;
+  S.actions = actions;
   S.photosOn = photosOn;
   S.gamePhases = gamePhases;
   S.phases = momentsOn ? gamePhases : null;
@@ -258,7 +264,8 @@ function lastMomentHTML() {
     <button type="button" class="mo-wide" data-act="quick-note">🎤 ${ev.note ? 'Modifica l\'appunto' : 'Aggiungi un appunto'}</button>` : '';
 }
 
-// ---------- registrazione in 3 tocchi (Passo 21): chi, contro chi, cosa succede ----------
+// ---------- registrazione a tocchi (Passi 21 e 23): chi, azione, armi, contro chi, appunto, cosa succede ----------
+// Serve solo chi agisce (o il bersaglio): tutto il resto e' facoltativo.
 // La scelta fatta a meta' vive solo in S.q; si scrive nel log una volta sola, con l'ultimo tocco.
 
 const QUICK_NUMBERS = [0, 1, 2, 3, 4, 5, 6, 8, 10];
@@ -268,7 +275,8 @@ function quickHTML(here) {
   const { q } = S;
   const actor = q.swap ? 1 - here.active : here.active;
   const alive = (id) => { const u = here.units.get(id); return u && !u.incapacitated ? u : null; };
-  if (!alive(q.unit)) q.unit = null;
+  if (!alive(q.unit)) { q.unit = null; q.weapons = []; }
+  if (!S.actions.some((a) => a.id === q.action)) q.action = null;
   if (!alive(q.target)) q.target = null;
   const pick = (field, side, label, extra = '') => {
     const list = [...here.units.values()].filter((u) => u.side === side && !u.incapacitated);
@@ -276,20 +284,31 @@ function quickHTML(here) {
     return `<div class="mo-label mo-chi"><span>${esc(label)} (${esc(sideName(side))})</span>${extra}</div>
       <div class="mo-tiles tm${side}" data-tiles="${field}">${sel
     ? `<button type="button" class="mo-tile on" data-quick="${field}" data-id="${sel.id}"><b>${esc(sel.name)}</b><small>cambia</small></button>`
-    : list.map((u) => `<button type="button" class="mo-tile" data-quick="${field}" data-id="${u.id}">${esc(u.name)}</button>`).join('')
+    : list.map((u) => `<button type="button" class="mo-tile" data-quick="${field}" data-id="${u.id}">${esc(u.name)}${unitNote(u.id)}</button>`).join('')
+      + (list.length ? '' : `<button type="button" class="mo-tile mo-plus" data-act="roster-import" data-side="${side}">Importa lista…</button>`)
       + `<button type="button" class="mo-tile mo-plus" data-act="roster-many" data-side="${side}">+ Unità</button>`}</div>`;
   };
+  const chips = (list) => `<div class="chips mo-pick">${list.join('')}</div>`;
+  const what = q.unit == null ? '' : `<div class="mo-label">Azione</div>${chips([
+    ...S.actions.map((a) => `<button type="button" class="chip" data-qaction="${a.id}" aria-pressed="${a.id === q.action}">${esc(a.name)}</button>`),
+    '<button type="button" class="chip mo-plus" data-act="action-new">+ Altra</button>'])}
+    <div class="mo-label">Con cosa</div>${chips([
+    ...((unitOf(q.unit) || {}).weapons || []).map((w) => `<button type="button" class="chip" data-qweapon="${esc(w)}" aria-pressed="${q.weapons.includes(w)}">${esc(w)}</button>`),
+    `<button type="button" class="chip mo-plus" data-act="weapons" data-unit="${q.unit}">+ Arma</button>`])}`;
   const kind = quickKind();
+  const save = `<textarea class="copy-area mo-note mo-qnote" rows="2" autocapitalize="sentences" aria-label="Appunto" placeholder="Appunto (facoltativo, anche a voce)" data-quick-text>${esc(q.note)}</textarea>
+    <button type="button" class="primary mo-wide" data-result="only">Salva</button>`;
   let end;
   if (q.target != null) {
-    end = `<div class="mo-label mo-chi"><span>${kind === 'wounds' ? 'Ferite' : 'Modelli persi'}: il tocco salva</span>
+    end = `${save}<div class="mo-label mo-chi"><span>${kind === 'wounds' ? 'Ferite' : 'Modelli persi'}: il tocco salva</span>
         <button type="button" data-act="quick-kind">⇄ ${kind === 'wounds' ? 'Modelli' : 'Ferite'}</button></div>
       <div class="mo-nums">${QUICK_NUMBERS.map((n) => `<button type="button" data-result="${n}">${n}</button>`).join('')}
         <button type="button" data-result="other">Altro</button><button type="button" class="mo-dead" data-result="destroyed">Distrutta</button></div>`;
   } else if (q.unit != null) {
-    end = `<button type="button" class="primary mo-wide" data-result="only">Salva «${esc(MO.phaseLabel(phaseNow()))}» senza bersaglio</button>`;
+    end = save;
   } else end = '';
   return `<div data-quick-panel>${pick('unit', actor, 'Chi agisce', '<button type="button" data-act="quick-swap">⇄ Scambia</button>')}
+    ${what}
     ${pick('target', 1 - actor, 'Contro')}${end}</div>`;
 }
 
@@ -307,9 +326,44 @@ async function quickSave(what) {
     }
     result = n ? { [kind]: n } : { none: true };
   }
-  await add({ type: 'moment', unitRef: q.unit, targetRef: q.target, at, data: { phase: phaseNow(), result, done: true } });
-  S.q = { swap: q.swap, unit: null, target: null };
+  const a = S.actions.find((x) => x.id === q.action);
+  const keys = S.phases.map((p) => p.key);
+  const phase = a && keys.includes(a.phase) ? a.phase : phaseNow();
+  // l'azione dice gia' in che fase siamo: si va avanti da soli (mai indietro, ne' per le reazioni dell'avversario)
+  if (!q.swap && keys.indexOf(phase) > keys.indexOf(phaseNow())) await phaseChange(phase);
+  await add({ type: 'moment', unitRef: q.unit, targetRef: q.target, actionId: a ? a.id : null, note: q.note.trim(), at,
+    data: { phase, ...(a ? { actionName: a.name, actionPhase: a.phase ?? null } : {}), ...(q.weapons.length ? { weapons: q.weapons } : {}), result, done: true } });
+  S.q = emptyQuick(q.swap);
   toast('Salvato');
+}
+
+const unitNote = (id) => { const u = unitOf(id); return u && u.note ? `<small>${esc(u.note)}</small>` : ''; };
+
+async function newAction() {
+  const v = await formSheet({ title: 'Altra azione', submitLabel: 'Usa', fields: [
+    { name: 'name', label: 'Nome dell\'azione', type: 'text', required: true },
+    { name: 'phase', label: 'In che fase?', type: 'select', value: '', options: [{ value: '', label: 'Qualsiasi' }, ...S.phases.map((p) => ({ value: p.key, label: p.label }))] }] });
+  if (!v) return;
+  const old = S.actions.find((a) => a.name.toLowerCase() === v.name.toLowerCase());
+  S.q.action = old ? old.id : await D.addAction(S.match.gameId ?? null, v.name, null, { phase: v.phase || null });
+  if (!old) toast('Azione salvata: la ritrovi sempre qui');
+}
+
+async function editWeapons(id) {
+  const u = unitOf(id);
+  const old = u.weapons || [];
+  const v = await formSheet({ title: `Armi di ${u.name}`, fields: [{ name: 'w', label: 'Una per riga', type: 'textarea', rows: 6, value: old.join('\n') + (old.length ? '\n' : '') }] });
+  if (!v) return;
+  const weapons = [...new Set(v.w.split('\n').map((s) => s.trim()).filter(Boolean))];
+  await D.updateMatchUnit(id, { weapons });
+  if (S.q.unit === id) S.q.weapons = [...S.q.weapons.filter((w) => weapons.includes(w)), ...weapons.filter((w) => !old.includes(w))];
+}
+
+async function importFlow(side) {
+  const tow = MO.isOldWorld(S.game ? S.game.name : S.match.gameName);
+  const r = await listSheet({ sideName: sideName(side), tow, hasUnits: S.units.some((u) => u.side === side) });
+  if (!r || !r.units.length) return;
+  toast(`${await D.importList(S.id, side, r)} unità nella rosa di ${sideName(side)}`);
 }
 
 async function quickNote() {
@@ -320,9 +374,9 @@ async function quickNote() {
 }
 
 async function addMany(side) {
-  const v = await formSheet({ title: `Unità di ${sideName(side)}`, submitLabel: 'Aggiungi', fields: [{ name: 'names', label: 'Una per riga', type: 'textarea', rows: 7 }] });
+  const v = await formSheet({ title: `Unità di ${sideName(side)}`, submitLabel: 'Aggiungi', fields: [{ name: 'names', label: 'Una per riga. Con le armi: «Nome: arma, arma»', type: 'textarea', rows: 7 }] });
   if (!v) return;
-  for (const name of String(v.names || '').split('\n').map((s) => s.trim()).filter(Boolean)) await D.addMatchUnit(S.id, { side, name });
+  for (const u of parseManual(v.names)) await D.addMatchUnit(S.id, { side, ...u });
 }
 
 // La fase scelta si segna anche con l'ora: serve a mettere le foto nella fase giusta.
@@ -505,7 +559,7 @@ async function fillThumbs() {
 
 async function startFlow(side) {
   await phaseChange(S.phases[0].key);
-  S.q = { swap: false, unit: null, target: null };
+  S.q = emptyQuick();
   await add({ type: 'turn-start', data: { initiative: { side, how: 'other', rolls: [], text: '' } } });
 }
 
@@ -515,7 +569,7 @@ async function passFlow() {
   else {
     await add({ type: 'player-turn', side: 1 - here.active });
     await phaseChange(S.phases[0].key);
-    S.q = { swap: false, unit: null, target: null };
+    S.q = emptyQuick();
   }
 }
 
@@ -546,7 +600,7 @@ async function noteMomentFlow() {
 
 async function openMoment(id, saveLabel) {
   const phases = S.gamePhases || MO.phasesOf('40k');
-  const r = await momentSheet({ match: S.match, eventId: id, phases, sideName, roundLabel: turnLabel(), saveLabel, animOn: S.photosOn });
+  const r = await momentSheet({ match: S.match, eventId: id, phases, sideName, roundLabel: turnLabel(), saveLabel, animOn: S.photosOn, actions: S.actions });
   if (!S) return;
   if (r === 'delete') {
     const ev = await D.getMatchEvent(id);
@@ -590,11 +644,12 @@ function rosterHTML(here) {
       <h3 class="team-h">${mark(side)} ${esc(sideName(side))}${s.factionName && s.player ? ` <span class="meta">· ${esc(s.factionName)}</span>` : ''}</h3>
       ${units.length ? `<ul class="list">${units.map((u) => `
         <li class="item tm${side}"><button type="button" class="item-main lg-unit${u.incapacitated ? ' out' : ''}" data-unit-menu="${u.id}">
-          <span class="item-name">${esc(u.name)}</span>
+          <span class="item-name">${esc(u.name)}${S.phases ? `${unitNote(u.id)}${(unitOf(u.id).weapons || []).length ? `<small>${esc(unitOf(u.id).weapons.join(', '))}</small>` : ''}` : ''}</span>
           <span class="item-meta">${u.incapacitated ? downText() : u.modelsLost ? `${u.modelsLost} ${u.modelsLost === 1 ? 'modello perso' : 'modelli persi'}` : S.phases && u.max == null ? '' : (u.max != null ? 'ferite' : 'ferite non tracciate')}</span>
           ${u.max != null ? `<span class="lg-bar"><i style="width:${Math.round(100 * u.left / u.max)}%"></i></span>` : ''}
           <span class="lg-wounds" data-wounds="${u.id}">${woundsBadge(u)}</span>
         </button></li>`).join('')}</ul>` : `<p class="empty">Rosa vuota. Aggiungi ${S.phases ? 'le unità con i tasti qui sotto' : 'gli operativi con «+ Dalla squadra» o «+ A mano»'}.</p>`}
+      ${S.phases ? `<button type="button" class="mo-wide" data-act="roster-import" data-side="${side}">Importa lista…</button>` : ''}
       <div class="row">
         <button type="button" data-act="roster-faction" data-side="${side}">+ Dalla ${esc(((S.game && S.game.labels && S.game.labels.faction) || 'fazione')).toLowerCase()}</button>
         <button type="button" data-act="${S.phases ? 'roster-many' : 'roster-manual'}" data-side="${side}">${S.phases ? '+ Elenco a mano' : '+ A mano'}</button>
@@ -644,7 +699,11 @@ function onClick(e) {
   const ph = e.target.closest('[data-phase]');
   if (ph) { run(() => phaseChange(ph.dataset.phase)); return; }
   const qk = e.target.closest('[data-quick]');
-  if (qk) { const id = Number(qk.dataset.id), f = qk.dataset.quick; S.q[f] = S.q[f] === id ? null : id; draw(); return; }
+  if (qk) { const id = Number(qk.dataset.id), f = qk.dataset.quick; S.q[f] = S.q[f] === id ? null : id; if (f === 'unit') S.q.weapons = []; draw(); return; }
+  const qa = e.target.closest('[data-qaction]');
+  if (qa) { const id = Number(qa.dataset.qaction); S.q.action = S.q.action === id ? null : id; draw(); return; }
+  const qw = e.target.closest('[data-qweapon]');
+  if (qw) { const w = qw.dataset.qweapon, on = S.q.weapons; S.q.weapons = on.includes(w) ? on.filter((x) => x !== w) : [...on, w]; draw(); return; }
   const res = e.target.closest('[data-result]');
   if (res) { run(() => quickSave(res.dataset.result)); return; }
   const pho = e.target.closest('[data-photo]');
@@ -669,7 +728,10 @@ function onClick(e) {
     start: () => startFlow(side),
     pass: passFlow,
     'moment-note': noteMomentFlow,
-    'quick-swap': async () => { S.q = { swap: !S.q.swap, unit: S.q.target, target: S.q.unit }; },
+    'quick-swap': async () => { S.q = { ...S.q, swap: !S.q.swap, unit: S.q.target, target: S.q.unit, weapons: [] }; },
+    'action-new': newAction,
+    weapons: () => editWeapons(unit),
+    'roster-import': () => importFlow(side),
     'quick-kind': () => D.updateMatch(S.id, { resultKind: quickKind() === 'wounds' ? 'models' : 'wounds' }),
     'quick-note': quickNote,
     pack: packFlow,
@@ -868,7 +930,10 @@ async function addFromFaction(side) {
       options: units.map((u) => ({ value: String(u.id), label: `${u.name}${ML.parseWounds(u.stats && u.stats.wounds) ? ` (${u.stats.wounds} ferite)` : ''}` })) }]
   });
   if (!v || !v.u.length) return;
-  await D.addMatchUnitsFromFaction(S.id, side, v.u.map(Number));
+  const ids = await D.addMatchUnitsFromFaction(S.id, side, v.u.map(Number));
+  if (S.phases) { // le armi della Libreria si scelgono al tavolo come quelle della lista importata
+    for (const [i, uid] of v.u.entries()) await D.updateMatchUnit(ids[i], { weapons: (await D.listWeaponsOfUnit(Number(uid))).map((w) => w.name) });
+  }
 }
 
 async function addManual(side) {
@@ -884,6 +949,7 @@ async function unitMenu(id) {
   const u = unitOf(id);
   const st = repHere().units.get(id);
   const items = [
+    ...(S.phases ? [{ label: 'Armi…', run: () => run(() => editWeapons(id)) }] : []),
     { label: 'Ferite massime…', run: () => run(async () => {
       const f = await formSheet({ title: `Ferite di ${u.name}`, fields: [{ name: 'w', label: 'Ferite massime (vuoto = non tracciate)', type: 'text', value: u.maxWounds != null ? String(u.maxWounds) : '' }] });
       if (f) await D.updateMatchUnit(id, { maxWounds: f.w });

@@ -10,7 +10,7 @@
 
 import { logStickerFilename } from './export.js';
 import { parseSigned, teamColors } from './matchlog.js';
-import { momentStickerType, momentResultTexts, phaseLabel, resultOf } from './moments.js';
+import { momentStickerType, momentResultTexts, actLabel, weaponsText, resultOf } from './moments.js';
 
 export const STICKER_TYPES = ['activation', 'action', 'result', 'score'];
 export const TYPE_LABELS = { activation: 'Attivazioni', action: 'Azioni', result: 'Risultati', score: 'Punti' };
@@ -114,11 +114,11 @@ export function itemFor(match, units, events, rep, index) {
     unitSide: sideOfRef(ev.unitRef) ?? ev.side ?? null };
 
   if (ev.type === 'moment') {
-    const phase = phaseLabel(data.phase) || 'Azione';
-    if (type === 'action') return { ...common, weaponName: '', weaponLibId: null, actionName: phase, actionLibId: null, parts: [common.unitName, phase] };
+    const what = actLabel(ev) || 'Azione', weaponName = weaponsText(ev);
+    if (type === 'action') return { ...common, weaponName, weaponLibId: null, actionName: what, actionLibId: ev.actionId ?? null, parts: [common.unitName, what] };
     const r = resultOf(ev);
     const d = (rep && rep.derived && rep.derived[index]) || {};
-    return { ...common, weaponName: '', weaponLibId: null, actionName: '', actionLibId: null,
+    return { ...common, weaponName, weaponLibId: null, actionName: '', actionLibId: null,
       targetName: nm(ev.targetRef), targetLibId: libId(ev.targetRef), targetSide: sideOfRef(ev.targetRef), ...momentResultTexts(ev, d.woundsLeft ?? null),
       parts: [nm(ev.targetRef), r.models ? `mod${r.models}` : '', r.wounds ? `dmg${r.wounds}` : '', r.destroyed ? 'distrutta' : ''].filter(Boolean) };
   }

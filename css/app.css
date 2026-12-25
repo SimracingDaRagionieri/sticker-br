@@ -398,3 +398,17 @@ button.mo-plus { border-left-width: 1px; border-style: dashed; color: var(--mute
 button.mo-ph { width: 92px; min-height: 0; padding: 0 0 4px; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: 8px; }
 .mo-ph img { width: 100%; height: 66px; object-fit: cover; display: block; }
 .mo-ph small { font-size: .78rem; color: var(--muted); }
+
+/* Importa lista e azioni pronte (Passo 23) */
+.mo-tile small, .item-name small { display: block; margin-top: 2px; font-size: .78rem; font-weight: 400; color: var(--muted); }
+.mo-pick button.chip { padding: 0 14px; }
+.mo-pick button.mo-plus { border-left-width: 1px; }
+.mo-qnote { margin-top: 14px; }
+.li-head { display: flex; gap: 8px; }
+.li-head input, .li-add input { min-height: 48px; padding: 0 12px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; font: inherit; }
+.li-head input { flex: 1; min-width: 0; font-weight: 600; }
+.li-unit .chips { margin-top: 8px; }
+.li-unit .chip[aria-pressed="false"] { color: var(--muted); border-style: dashed; }
+.li-unit.off input { text-decoration: line-through; color: var(--muted); }
+.li-add input { width: 110px; border-radius: 24px; border-style: dashed; }
+.li-replace { margin-top: 12px; }

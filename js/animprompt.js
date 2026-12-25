@@ -3,7 +3,7 @@
 // collegati (attacco, danni, incapacitato). Manu puo' ritoccarlo prima di condividerlo.
 
 import { cascadeIds, parseCount, woundsText } from './matchlog.js';
-import { resultOf, phaseLabel } from './moments.js';
+import { resultOf, phaseLabel, weaponsText } from './moments.js';
 
 export const PHOTO_SLOTS = ['before', 'after'];
 export const SLOT_LABELS = { before: 'Prima', after: 'Dopo' };
@@ -61,14 +61,17 @@ export const STYLE_TEXT = 'Sono miniature dipinte su un tavolo da gioco: mantien
 function momentParts(ev, nm) {
   const u = ev.unitRef != null ? `L'unità «${nm(ev.unitRef)}»` : '';
   const t = ev.targetRef != null ? `«${nm(ev.targetRef)}»` : '';
-  const phase = ev.data && ev.data.phase;
+  const data = ev.data || {};
+  const phase = data.actionName ? data.actionPhase : data.phase; // un'azione senza fase (es. una magia) si racconta col suo nome
+  const w = weaponsText(ev) ? ` con ${weaponsText(ev)}` : '';
   const kind = { move: 'move', shoot: 'shoot', charge: 'charge', fight: 'fight' }[phase];
   const parts = [];
   if (u) {
     if (kind === 'move') parts.push(`${u} si sposta sul tavolo dalla posizione di partenza a quella di arrivo.`);
     else if (kind === 'charge') parts.push(`${u} carica di corsa fino al contatto con ${t || 'il nemico'}.`);
-    else if (kind === 'shoot') parts.push(`${u} spara${t ? ` a ${t}` : ''}.`);
-    else if (kind === 'fight') parts.push(`${u} combatte in corpo a corpo${t ? ` contro ${t}` : ''}.`);
+    else if (kind === 'shoot') parts.push(`${u} spara${w}${t ? ` a ${t}` : ''}.`);
+    else if (kind === 'fight') parts.push(`${u} combatte in corpo a corpo${w}${t ? ` contro ${t}` : ''}.`);
+    else if (data.actionName) parts.push(`${u} esegue l'azione «${data.actionName}»${w}${t ? ` contro ${t}` : ''}.`);
     else parts.push(`${u} agisce${phase ? ` nella fase ${phaseLabel(phase)}` : ''}.`);
   } else if (t) parts.push(`L'unità ${t} viene attaccata.`);
   const r = resultOf(ev);

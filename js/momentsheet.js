@@ -15,7 +15,7 @@ import { toast } from './app.js';
 const SLOTS = [['before', 'Foto'], ['after', 'Foto dopo']];
 
 // phases: [{ key, label }]; sideName(i); saveLabel; animOn = mostra "Foto da animare"
-export async function momentSheet({ match, eventId, phases, sideName, roundLabel, saveLabel = 'Salva', animOn = true }) {
+export async function momentSheet({ match, eventId, phases, sideName, roundLabel, saveLabel = 'Salva', animOn = true, actions = [] }) {
   const st = await D.getMatchState(match.id);
   const index = st.events.findIndex((e) => e.id === eventId);
   if (index < 0) throw new Error('Il momento non esiste più');
@@ -30,6 +30,7 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
     phase: (ev.data || {}).phase || phases[0].key, unit: ev.unitRef, target: ev.targetRef,
     // lato di chi agisce: di norma quello di turno, si scambia per le reazioni e i combattimenti
     actor: ev.unitRef != null ? sideOf(ev.unitRef) : ev.targetRef != null ? 1 - sideOf(ev.targetRef) : active,
+    actionId: ev.actionId ?? null, actionName: (ev.data || {}).actionName || '', actionPhase: (ev.data || {}).actionPhase ?? null, weapons: [...((ev.data || {}).weapons || [])],
     none: r0.none, models: r0.models, wounds: r0.wounds, destroyed: r0.destroyed
   };
   let photos = await D.getEventPhotos(ev);
@@ -46,6 +47,7 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
         <select data-phase aria-label="Fase">${phases.map((p) => `<option value="${p.key}"${p.key === d.phase ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select></div>
       <div class="ph-grid" data-slots></div>
       <div data-who></div>
+      <div data-what></div>
       <div data-result></div>
       <label class="ph-label mo-label" for="mo-note">Appunto (anche a voce, col microfono della tastiera)</label>
       <textarea id="mo-note" class="copy-area mo-note" rows="3" autocapitalize="sentences" data-note>${esc(ev.note || '')}</textarea>
@@ -62,8 +64,8 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
     const note = sheet.querySelector('[data-note]');
 
     const row = (done) => ({
-      unitRef: d.unit, targetRef: d.target, note: note.value.trim(),
-      data: { ...(ev.data || {}), phase: d.phase, done, result: { none: d.none, models: d.models, wounds: d.wounds, destroyed: d.destroyed } }
+      unitRef: d.unit, targetRef: d.target, actionId: d.actionId, note: note.value.trim(),
+      data: { ...(ev.data || {}), phase: d.phase, actionName: d.actionName, actionPhase: d.actionPhase, weapons: d.weapons, done, result: { none: d.none, models: d.models, wounds: d.wounds, destroyed: d.destroyed } }
     });
 
     // Chiusura (anche col tasto indietro): un momento da completare tiene quello che e' gia' stato segnato.
@@ -104,6 +106,17 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
       if (input) input.focus();
     }
 
+    // Azione e armi dell'unita' che agisce (Passo 23). Un'azione tolta dalla Libreria resta col nome scritto nel log.
+    function paintWhat() {
+      const own = (units.find((u) => u.id === d.unit) || {}).weapons || [];
+      const weapons = [...new Set([...own, ...d.weapons])];
+      const list = actions.filter((a) => a.id !== d.actionId && a.name !== d.actionName);
+      const chosen = d.actionName ? `<button type="button" class="chip" data-action="" aria-pressed="true">${esc(d.actionName)}</button>` : '';
+      sheet.querySelector('[data-what]').innerHTML = `
+        ${list.length || chosen ? `<div class="mo-label">Azione</div><div class="chips">${chosen}${list.map((a) => `<button type="button" class="chip" data-action="${a.id}" aria-pressed="false">${esc(a.name)}</button>`).join('')}</div>` : ''}
+        ${weapons.length ? `<div class="mo-label">Con cosa</div><div class="chips">${weapons.map((w) => `<button type="button" class="chip" data-weapon="${esc(w)}" aria-pressed="${d.weapons.includes(w)}">${esc(w)}</button>`).join('')}</div>` : ''}`;
+    }
+
     function paintResult() {
       const chip = (k, label) => `<button type="button" class="chip" data-res="${k}" aria-pressed="${!!d[k]}">${label}</button>`;
       const step = (k, label) => (d[k] ? `<div class="mo-step"><span>${label}</span><button type="button" data-step="${k}" data-by="-1" aria-label="${label}: uno in meno">−</button><b data-val="${k}">${d[k]}</b><button type="button" data-step="${k}" data-by="1" aria-label="${label}: uno in più">+</button></div>` : '');
@@ -134,9 +147,11 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
           const id = await D.addMatchUnit(match.id, { side: field === 'unit' ? d.actor : 1 - d.actor, name });
           units.push((await D.listMatchUnits(match.id)).find((u) => u.id === id));
           d[field] = id;
+          if (field === 'unit') d.weapons = [];
         }
         adding = null;
         paintWho();
+        paintWhat();
       });
     });
     sheet.addEventListener('click', (e) => {
@@ -148,9 +163,15 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
         // fuori da guard: se Android non avvisa dell'annullamento, il pannello non resta bloccato
         pickImage({ camera: !!x.cam }).then((file) => { if (file) guard(async () => setPhoto(x.cam || x.gal, await preparePhoto(file))); });
       } else if (x.drop) guard(() => setPhoto(x.drop, null));
-      else if (x.set) { const id = Number(x.id); d[x.set] = d[x.set] === id ? null : id; paintWho(); }
+      else if (x.set) { const id = Number(x.id); d[x.set] = d[x.set] === id ? null : id; if (x.set === 'unit') d.weapons = []; paintWho(); paintWhat(); }
+      else if ('action' in x) {
+        const a = actions.find((y) => String(y.id) === x.action);
+        Object.assign(d, a ? { actionId: a.id, actionName: a.name, actionPhase: a.phase ?? null } : { actionId: null, actionName: '', actionPhase: null });
+        if (a && phases.some((p) => p.key === a.phase)) { d.phase = a.phase; sheet.querySelector('[data-phase]').value = a.phase; }
+        paintWhat();
+      } else if ('weapon' in x) { d.weapons = d.weapons.includes(x.weapon) ? d.weapons.filter((w) => w !== x.weapon) : [...d.weapons, x.weapon]; paintWhat(); }
       else if (x.add) { adding = x.add; paintWho(); }
-      else if ('swap' in x) { d.actor = 1 - d.actor; [d.unit, d.target] = [d.target, d.unit]; adding = null; paintWho(); }
+      else if ('swap' in x) { d.actor = 1 - d.actor; [d.unit, d.target] = [d.target, d.unit]; d.weapons = []; adding = null; paintWho(); paintWhat(); }
       else if (x.res) {
         const on = !d[x.res];
         if (x.res === 'none') Object.assign(d, { none: on, models: 0, wounds: 0, destroyed: false });
@@ -160,6 +181,7 @@ export async function momentSheet({ match, eventId, phases, sideName, roundLabel
     });
     paintPhotos();
     paintWho();
+    paintWhat();
     paintResult();
   });
 }

@@ -1,13 +1,21 @@
 // "Momenti" di 40k e The Old World (Passo 20): foto + appunto presi insieme al tavolo. PURO: niente database ne' DOM.
 //
 // Un momento e' UN evento del log: { type: 'moment', unitRef (chi), targetRef (contro chi), note (appunto),
-//   photos: { before, after }, data: { phase, result: { none?, models?, wounds?, destroyed? }, done } }.
+//   actionId, photos: { before, after }, data: { phase, actionName?, actionPhase?, weapons?: [nomi], result: { none?, models?, wounds?, destroyed? }, done } }.
 // Tutto e' facoltativo; `done` = false finche' e' "da completare". Il turno del giocatore e' un evento 'player-turn'
 // ({ side }) e comincia da solo con 'turn-start' (chi ha l'iniziativa gioca per primo).
 
 const FAMILIES = [
   { test: /40[\s.,]*(k|000)/i, phases: [['command', 'Comando'], ['move', 'Movimento'], ['shoot', 'Tiro'], ['charge', 'Carica'], ['fight', 'Combattimento']] },
   { test: /old\s*world/i, phases: [['strategy', 'Strategia'], ['move', 'Movimento'], ['shoot', 'Tiro'], ['fight', 'Combattimento']] }
+];
+// Azioni pronte (Passo 23): finiscono in Libreria, dove si rinominano, si eliminano o prendono un PNG.
+// Fase null = si puo' fare in piu' fasi: vale quella scelta nel Tavolo.
+const PRESETS = [
+  [['Movimento', 'move'], ['Avanzata', 'move'], ['Ripiegamento', 'move'], ['Arrivo dalle riserve', 'move'], ['Tiro', 'shoot'], ['Carica', 'charge'],
+    ['Combattimento', 'fight'], ['Overwatch', null], ['Stratagemma', null], ['Azione missione', null]],
+  [['Raduno', 'strategy'], ['Movimento', 'move'], ['Marcia', 'move'], ['Carica', 'move'], ['Fuga', 'move'], ['Tiro', 'shoot'],
+    ['Combattimento', 'fight'], ['Sfida', 'fight'], ['Inseguimento', 'fight'], ['Magia', null], ['Tiro di reazione', null]]
 ];
 const LABELS = Object.fromEntries(FAMILIES.flatMap((f) => f.phases));
 
@@ -16,7 +24,16 @@ export function phasesOf(gameName) {
   const f = FAMILIES.find((x) => x.test.test(String(gameName || '')));
   return f ? f.phases.map(([key, label]) => ({ key, label })) : null;
 }
+export const presetActions = (gameName) => {
+  const i = FAMILIES.findIndex((x) => x.test.test(String(gameName || '')));
+  return i < 0 ? [] : PRESETS[i].map(([name, phase]) => ({ name, phase }));
+};
+export const isOldWorld = (gameName) => FAMILIES[1].test.test(String(gameName || ''));
 export const phaseLabel = (key) => LABELS[key] || '';
+
+// Cosa ha fatto: il nome dell'azione scelta, altrimenti la fase.
+export const actLabel = (ev) => (ev.data && ev.data.actionName) || phaseLabel(ev.data && ev.data.phase);
+export const weaponsText = (ev) => ((ev.data && ev.data.weapons) || []).join(', ');
 
 const posInt = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
 
@@ -38,9 +55,10 @@ export function resultText(ev) {
   return [r.models ? modelsText(r.models) : '', r.wounds ? (r.wounds === 1 ? '1 ferita' : `${r.wounds} ferite`) : '', r.destroyed ? 'distrutta' : ''].filter(Boolean).join(', ');
 }
 
-// "Intercessors contro Boyz", "Dreadnought", "contro Boyz", oppure ''.
+// "Intercessors con Fucile contro Boyz", "Dreadnought", "contro Boyz", oppure ''.
 export function whoText(ev, nameOf) {
-  const a = ev.unitRef != null ? nameOf(ev.unitRef) : '';
+  const w = weaponsText(ev);
+  const a = ev.unitRef != null ? nameOf(ev.unitRef) + (w ? ` con ${w}` : '') : '';
   const b = ev.targetRef != null ? nameOf(ev.targetRef) : '';
   return b ? `${a ? a + ' ' : ''}contro ${b}` : a;
 }
@@ -53,7 +71,7 @@ const timeText = (at) => {
 
 // Titolo e riga piccola per l'elenco dei momenti.
 export function momentLines(ev, nameOf) {
-  const phase = phaseLabel(ev.data && ev.data.phase) || 'Momento';
+  const phase = actLabel(ev) || 'Momento';
   const who = whoText(ev, nameOf);
   const note = String(ev.note || '').trim();
   const nPhotos = Object.values(ev.photos || {}).filter((x) => x != null).length;
@@ -65,7 +83,7 @@ export function momentLines(ev, nameOf) {
 
 // Una riga per cronologia, riepilogo e PDF: "Tiro: Intercessors contro Boyz, 5 modelli persi. Appunto".
 export function momentText(ev, nameOf) {
-  const phase = phaseLabel(ev.data && ev.data.phase) || 'Momento';
+  const phase = actLabel(ev) || 'Momento';
   const main = [whoText(ev, nameOf), resultText(ev)].filter(Boolean).join(', ');
   const note = String(ev.note || '').trim();
   const body = main && note ? `${main}. ${note}` : main || note;

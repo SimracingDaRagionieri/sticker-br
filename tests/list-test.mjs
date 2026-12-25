@@ -1,0 +1,43 @@
+// Prove dell'importazione delle liste (Passo 23, js/listparse.js):  node tests/list-test.mjs
+// Liste INVENTATE: stessa struttura di quelle vere (app ufficiale di 40k, varie app per The Old World), nessun nome Games Workshop.
+import { parseList, parseManual } from '../js/listparse.js';
+import { LIST_40K, LIST_TOW } from './listsample.mjs';
+import * as MO from '../js/moments.js';
+
+let fails = 0;
+const check = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) fails++; };
+const line = (u) => `${u.name}${u.note ? ` {${u.note}}` : ''}: ${u.items.map((i) => (i.on ? '' : '-') + i.name).join(', ')}`;
+const same = (r, want, msg) => { const got = r.units.map(line).join('\n'); check(got === want.join('\n'), msg); if (got !== want.join('\n')) console.log(got); };
+
+const want40 = [
+  'Capo Corazzato {con Picchiatori}: Pistolone, Ascia Grande',
+  'Picchiatori 1 {con Capo Corazzato}: Fucile Doppio, Artiglio',
+  'Meccanico {con Truppa}: Martello, Attrezzi',
+  'Truppa {con Meccanico}: Mannaia, Lanciarazzi, Pistola, Artiglio',
+  'Picchiatori 2: Fucile Doppio, Artiglio, -Reliquia Finta',
+  'Camminatore: Cannone, Piedi, -Dono Finto (Upgrade)'
+];
+const r = parseList(LIST_40K);
+check(r.title === 'La mia lista' && r.faction === 'Esercito Finto', '40k: titolo e fazione');
+same(r, want40, '40k: unita\', armi, aggregate, nomi uguali numerati');
+same(parseList(LIST_40K.replace(/^ +/gm, '')), want40, '40k: rientri persi passando da una chat');
+same(parseList(LIST_40K.replace(/^/gm, '    ').trimStart().replace(/\n/g, '\r\n').replace(/ {2}•/g, '\u00a0\u00a0•')), want40, '40k: testo tutto rientrato, a capo di Windows, spazi speciali');
+
+const t = parseList(LIST_TOW, { tow: true });
+check(t.title === 'La mia orda' && t.faction === 'Orde Finte', 'The Old World: titolo e fazione');
+same(t, ['Capo Finto: Hand weapon, Great weapon, -Full plate armour, -General, -Bestia Finta, Spada del Tuono', 'Guerrieri Finti 1: Hand weapons, -shields, Thrusting spears, -Standard bearer', 'Guerrieri Finti 2: Hand weapons, -Shields'], 'The Old World: elenco puntato con opzioni coi punti');
+same(parseList('++ Army Roster ++ [300pts]\n+ Characters [200pts] +\nCapo Finto [200pts]: General, Hand Weapon, Lance\n+ Core [100pts] +\n10x Cavalieri Finti [100pts]\n• 9x Cavaliere: Hand weapon, Lances, Shield\n• 1x Campione: Hand weapon', { tow: true }),
+  ['Capo Finto: -General, Hand Weapon, Lance', 'Cavalieri Finti: Hand weapon, Lances, -Shield'], 'The Old World: armi dopo i due punti');
+same(parseList('Capo Finto, great weapon, heavy armour (120 pts)\n160 pts - 20 Guerrieri Finti, hand weapons, shields\nArcieri Finti (hand weapon, longbow) 110pts\nTotal: 390 pts', { tow: true }),
+  ['Capo Finto: great weapon, -heavy armour', 'Guerrieri Finti: hand weapons, -shields', 'Arcieri Finti: hand weapon, longbow'], 'The Old World: una riga per unita\', punti in fondo o davanti');
+same(parseList('Capo Finto\n- great weapon\nArcieri Finti\n- longbow', { tow: true }), ['Capo Finto: great weapon', 'Arcieri Finti: longbow'], 'senza punti');
+check(parseList('').units.length === 0 && parseList(null).units.length === 0, 'testo vuoto');
+check(JSON.stringify(parseManual('Eroe\n\nCavalleria: lancia, spada')) === '[{"name":"Eroe","weapons":[]},{"name":"Cavalleria","weapons":["lancia","spada"]}]', 'elenco a mano');
+
+for (const g of ['Warhammer 40,000', 'The Old World']) {
+  const keys = MO.phasesOf(g).map((p) => p.key), a = MO.presetActions(g);
+  check(a.length > 8 && new Set(a.map((x) => x.name)).size === a.length && a.every((x) => x.phase === null || keys.includes(x.phase)), `azioni pronte di ${g}`);
+}
+check(MO.presetActions('Kill Team').length === 0, 'Kill Team: nessuna azione aggiunta');
+console.log(fails ? `\n${fails} falliti` : '\nTutti i controlli passati');
+process.exit(fails ? 1 : 0);

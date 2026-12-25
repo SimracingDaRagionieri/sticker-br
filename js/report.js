@@ -92,7 +92,7 @@ export function outline(match, units, events, rep) {
     const pics = photos.has(i) ? ` [foto ${photos.get(i).join(', ')}]` : '';
     if (ev.type === 'turn-start' || ev.type === 'player-turn') lines.push('', `ROUND ${d.turn}, TURNO DI ${nameOf(match, d.active).toUpperCase()}`);
     else if (ev.type === 'moment') {
-      const phase = MO.phaseLabel((ev.data || {}).phase);
+      const phase = MO.actLabel(ev);
       const main = [MO.whoText(ev, nm), MO.resultText(ev)].filter(Boolean).join(', ');
       const note = String(ev.note || '').trim();
       const body = [main, note ? `«${note}»` : ''].filter(Boolean).join('. ');
