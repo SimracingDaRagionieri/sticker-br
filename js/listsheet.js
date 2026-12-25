@@ -1,14 +1,54 @@
 // Importa lista (Passo 23): si incolla il testo, si controllano unita' e armi, si conferma. Niente si salva prima.
 import { parseList } from './listparse.js';
-import { esc, openSheet, closeSheet, formSheet } from './ui.js';
+import { esc, openSheet, closeSheet } from './ui.js';
+import { pickPdf, readPdf, closePdf } from './pdffile.js';
+import { pagesToText } from './listpdf.js';
 
 // -> null oppure { faction, units: [{ name, note, weapons }], replace }
 export async function listSheet({ sideName, tow, hasUnits }) {
-  const v = await formSheet({ title: `Importa la lista di ${sideName}`, submitLabel: 'Leggi la lista', fields: [
-    { name: 'text', label: `Nella tua app copia o condividi la lista come testo, poi tieni premuto qui sotto e tocca «Incolla»`, type: 'textarea', rows: 10 }] });
-  if (!v || !v.text) return null;
-  const list = parseList(v.text, { tow });
-  return reviewSheet(list, { sideName, hasUnits });
+  const text = await textSheet(sideName);
+  return text ? reviewSheet(parseList(text, { tow }), { sideName, hasUnits }) : null;
+}
+
+// Il testo della lista: incollato oppure letto da un PDF. null = annullato.
+function textSheet(sideName) {
+  return new Promise((resolve) => {
+    let result = null;
+    const sheet = openSheet(`<form novalidate>
+      <h3 class="sheet-title">Importa la lista di ${esc(sideName)}</h3>
+      <label class="field"><span>Copia la lista come testo, poi tieni premuto qui sotto e tocca «Incolla»</span>
+        <textarea class="copy-area mo-note" name="text" rows="9"></textarea></label>
+      <button type="submit" class="primary ph-main">Leggi la lista</button>
+      <p class="sheet-text meta" data-status>Oppure, se la lista è in un file:</p>
+      <button type="button" class="mo-wide" data-pdf>Carica un PDF…</button>
+      <button type="button" class="mo-wide" data-cancel>Annulla</button></form>`, { onClose: () => resolve(result) });
+    const area = sheet.querySelector('textarea'), status = sheet.querySelector('[data-status]'), pdf = sheet.querySelector('[data-pdf]');
+    const done = (text) => { result = text; closeSheet(); };
+    sheet.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (area.value.trim()) done(area.value); else area.focus();
+    });
+    sheet.querySelector('[data-cancel]').addEventListener('click', closeSheet);
+    pdf.addEventListener('click', async () => {
+      const file = await pickPdf();
+      if (!file || !sheet.isConnected) return;
+      pdf.disabled = true;
+      status.textContent = 'Leggo il PDF…';
+      let text = '', msg = 'In questo PDF non c\'è testo: forse è una foto o una scansione. Prova a copiare la lista come testo.';
+      try {
+        const { doc, pages } = await readPdf(file);
+        text = pagesToText(pages);
+        closePdf(doc);
+      } catch (err) {
+        console.warn(err);
+        msg = err && err.name === 'PasswordException' ? 'Questo PDF è protetto da password.' : 'Non riesco a leggere questo file: è un PDF?';
+      }
+      if (!sheet.isConnected) return; // chiuso nel frattempo
+      if (text) { done(text); return; }
+      pdf.disabled = false;
+      status.textContent = msg;
+    });
+  });
 }
 
 function reviewSheet(list, { sideName, hasUnits }) {

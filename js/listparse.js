@@ -14,9 +14,14 @@ const COUNT = /^(\d+)\s*[x×]?\s+(?=\S)/iu;
 const COUNT_X = /^\d+\s*[x×]\s+(?=\S)/iu;
 const SECTION = /^(?:characters?|epic heroes|lords?|heroes|battleline|core|special|rare|mercenar(?:y|ies)|all(?:y|ies|ied)|dedicated transports?|fortifications?|other datasheets|attached units?|named characters|personaggi|truppe|speciali|rari|rare|alleati|mercenari|unit[àa])(?:\s+(?:units?|choices|datasheets|unit[àa]))?(?:\s+\d+)?\s*:?$/iu;
 const NOT_UNIT = /^(?:strike force|incursion|onslaught|combat patrol|total[ei]?|army|points?|pts|punti|exported|created|detachment|battle size)(?![\p{L}])/iu;
-const SKIP = /^(?:attached as\b|warlord$|(?:exported|created|built) with|player\s*:|https?:|\[https?:)/iu;
+const SKIP = /^(?:attached as\b|warlord$|(?:exported|created|built) with|player\s*:|(?:categories|rules|abilities|keywords|faction keywords|profiles?)\s*:|https?:|\[https?:)/iu;
 const NOT_WEAPON = /shield|armou?r|barding|standard|banner|musician|true-horn|general$|champion|wizard|level \d|scud[oi]|armatura|stendardo|musicista|campione|generale$/iu;
 const WEAPON = /weapon|sword|scimitar|blade|(?:^|[\s-])axes?|bows?(?:$|[\s,)])|longbow|crossbow|shortbow|warbow|spears?|lances?(?:$|\s)|halberd|flail|pistol|guns?(?:$|\s)|handgun|cannon|mortar|slings?(?:$|\s)|javelin|stake|kni(?:fe|ves)|dagger|clubs?(?:$|\s)|hammer|mace|whip|claw|fangs?|tusks?|horns?(?:$|\s)|hoo(?:f|ves)|talons?|jaws|tail|thrower|launcher|launcha|catapult|trebuchet|rifle|musket|arquebus|blunderbuss|breath|choppa|klaw|shoota|blasta|pikes?(?:$|\s)|morning star|scythe|sabre|rapier|cleaver|bombs?|grenade|blowpipe|\barm[ai](?:$|\s)|spad[ae]|spadone|lanci?a(?:$|\s)|asci?a|asce|arc[oh]i?(?:$|\s)|archi|balestra|alabard|pistol[ae]|fucil|cannone|mazza|martello|frusta|giavellott|picc[ah]/iu;
+
+// "Selections: Bolt gun, Sword" (stampe di alcune app): la chiave dice che sono armi o scelte dell'unita'
+const GEAR = /^(?:selections?|wargear|weapons?|equipment|options|armi|equipaggiamento|opzioni)\s*:/iu;
+// Righe delle tabelle dei profili ("Bolt gun 24\" 2 3+ 4 -1 1"): non sono voci della lista
+const PROFILE = /(?:\s(?:\d+["”″+]?|-\d?|[A-Z]?D\d(?:\+\d)?|Melee|N\/A)){3,}/u;
 
 const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 const points = (m) => Number(m[1].replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.')) || 0;
@@ -96,14 +101,15 @@ export function parseList(text, { tow = false } = {}) {
       u = { name, count: n ? Number(n[1]) : 0, group: inGroup, pts: m ? points(m) : 0, sectioned, line: l, body: [], extra: [...parts, ...splitTop(rest.replace(/^[\s:,–-]+/u, ''))] };
       units.push(u);
     } else if (u && !SKIP.test(l.s)) {
-      if (l.bullet || l.col > u.line.col || COUNT_X.test(l.s) || WEAPON.test(l.s)) u.body.push(l);
+      if (PROFILE.test(l.s)) continue;
+      if (GEAR.test(l.s) || l.bullet || l.col > u.line.col || COUNT_X.test(l.s) || WEAPON.test(l.s)) u.body.push(l);
     }
   }
 
   // La prima riga col totale ("La mia lista (1995 points)") non e' un'unita'
   let title = '', faction = '';
   const first = units[0];
-  if (units.length > 1 && !first.sectioned && !first.extra.length && first.pts && first.pts >= 0.8 * units.slice(1).reduce((n, x) => n + x.pts, 0)) {
+  if (units.length > 1 && !first.sectioned && !first.extra.length && !first.body.some((l) => l.bullet || GEAR.test(l.s)) && first.pts && first.pts >= 0.8 * units.slice(1).reduce((n, x) => n + x.pts, 0)) {
     title = first.name;
     units.shift();
     const next = lines[lines.indexOf(first.line) + 1];
@@ -138,7 +144,8 @@ export function parseList(text, { tow = false } = {}) {
       prevModel = !!model;
       if (model && (counted || !WEAPON.test(l.s))) return; // "9x Boy" con le sue armi sotto
       if (colon > 0) {
-        if (counted || /^\d/.test(l.s)) putAll(splitTop(l.s.slice(colon + 1))); // "9x Boy: Choppa, Slugga"
+        if (GEAR.test(l.s)) putAll(splitTop(l.s.slice(colon + 1)));
+        else if (counted || /^\d/.test(l.s)) putAll(splitTop(l.s.slice(colon + 1))); // "9x Boy: Choppa, Slugga"
         else splitTop(l.s.slice(colon + 1)).forEach((s) => put(s, false, !tow)); // "Enhancement: ..."
       } else putAll(splitTop(l.s));
     });

@@ -2,6 +2,9 @@
 // Liste INVENTATE: stessa struttura di quelle vere (app ufficiale di 40k, varie app per The Old World), nessun nome Games Workshop.
 import { parseList, parseManual } from '../js/listparse.js';
 import { LIST_40K, LIST_TOW } from './listsample.mjs';
+import { createPdf } from '../js/pdfwrite.js';
+import { openPdf, extractPages } from '../js/pdfread.js';
+import { pagesToText } from '../js/listpdf.js';
 import * as MO from '../js/moments.js';
 
 let fails = 0;
@@ -45,6 +48,24 @@ same(bb, ['Capo Finto: Great Weapon, -Heavy Armour, -Shield, Scimitar of Prova',
 same(parseList('Capo Finto\n- great weapon\nArcieri Finti\n- longbow', { tow: true }), ['Capo Finto: great weapon', 'Arcieri Finti: longbow'], 'senza punti');
 check(parseList('').units.length === 0 && parseList(null).units.length === 0, 'testo vuoto');
 check(JSON.stringify(parseManual('Eroe\n\nCavalleria: lancia, spada')) === '[{"name":"Eroe","weapons":[]},{"name":"Cavalleria","weapons":["lancia","spada"]}]', 'elenco a mano');
+
+// PDF (serve `npm i --no-save pdfjs-dist`): si scrive la lista in un PDF, si rilegge, deve uscire uguale al testo incollato
+const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+async function viaPdf(text, size = 10) {
+  const pdf = createPdf();
+  for (const l of text.split('\n')) if (l.trim()) pdf.text(l.trim(), { size, indent: (l.length - l.trimStart().length) * 5 }); else pdf.space(10);
+  return pagesToText((await extractPages(pdfjs, await openPdf(pdfjs, pdf.build()))).pages);
+}
+same(parseList(await viaPdf(LIST_40K)), want40, 'PDF: lista di 40k');
+same(parseList(await viaPdf(LIST_TOW), { tow: true }), t.units.map(line), 'PDF: lista di The Old World');
+const long = '345 - Capo Finto, Great Weapon, Heavy Armour, Shield, Scimitar of Prova, Additional hand weapon, Mantello di Prova, Amuleto di Prova, Throwing spear\n187 - Bestia Finta, Claws';
+check((await viaPdf(long, 12)).split('\n').length === 2, 'PDF: riga andata a capo riattaccata');
+const it = (str, x, y) => ({ str, x, y, w: str.length * 5, h: 10 });
+const two = [{ width: 600, items: ['Capo Finto (100 pts)', '• Ascia', 'Truppa (90 pts)', '• Pistola'].flatMap((s, i) => [it(s, 40, 50 + i * 14), it(s.replace(/Capo|Truppa/, 'Mostro'), 320, 50 + i * 14)]) }];
+check(parseList(pagesToText(two)).units.map((x) => x.name).join() === 'Capo Finto,Mostro Finto,Truppa,Mostro'.split(',').sort((a, b) => ['Capo Finto', 'Truppa', 'Mostro Finto', 'Mostro'].indexOf(a) - ['Capo Finto', 'Truppa', 'Mostro Finto', 'Mostro'].indexOf(b)).join(), 'PDF a due colonne: prima la sinistra, poi la destra');
+const side = [{ width: 600, items: ['Capo Finto', 'Truppa', 'Mostro', 'Carro', 'Mago'].flatMap((s, i) => [it(s, 40, 50 + i * 14), it('100 pts', 500, 50 + i * 14)]) }];
+check(parseList(pagesToText(side)).units.length === 5, 'PDF coi punti allineati a destra: non e\' una seconda colonna');
+same(parseList('Capo Finto [115pts]\nSelections: Fucile pistol, 2x Ascia\nCategories: Character, Warlord\nFucile pistol 12" 2 3+ 4 -1 1\nTruppa [90pts]\nSelections: Lama blade'), ['Capo Finto: Fucile pistol, Ascia', 'Truppa: Lama blade'], 'stampa con "Selections" e tabelle dei profili');
 
 for (const g of ['Warhammer 40,000', 'The Old World']) {
   const keys = MO.phasesOf(g).map((p) => p.key), a = MO.presetActions(g);

@@ -226,7 +226,10 @@ const roundOver = (here) => here.active !== here.firstSide;
 
 function shotHTML(here) {
   if (!here.turn) {
-    return `<h2 class="mo-turn">Chi gioca per primo?</h2><div class="lg-grid">${[0, 1].map((i) => `<button type="button" class="primary" data-act="start" data-side="${i}">${esc(sideName(i))}</button>`).join('')}</div>`;
+    // prima di cominciare: le liste, in cima, finche' una rosa e' vuota
+    const empty = [0, 1].filter((i) => !S.units.some((u) => u.side === i));
+    return `${empty.length ? `<h2 class="mo-turn">Le liste</h2><div class="lg-grid">${empty.map((i) => `<button type="button" data-act="roster-import" data-side="${i}">Importa lista di ${esc(sideName(i))}</button>`).join('')}</div>` : ''}
+      <h2 class="mo-turn">Chi gioca per primo?</h2><div class="lg-grid">${[0, 1].map((i) => `<button type="button" class="primary" data-act="start" data-side="${i}">${esc(sideName(i))}</button>`).join('')}</div>`;
   }
   const ph = phaseNow();
   return `<h2 class="mo-turn tm${here.active}">${esc(`${turnLabel()} ${here.turn} · turno di ${sideName(here.active)}`)}</h2>

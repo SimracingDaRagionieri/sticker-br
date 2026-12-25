@@ -5,7 +5,8 @@
 import * as D from '../db.js';
 import { toast, parseHash } from '../app.js';
 import { esc, openSheet, closeSheet, confirmSheet } from '../ui.js';
-import { openPdf, extractPages, renderRect } from '../pdfread.js';
+import { renderRect } from '../pdfread.js';
+import { pickPdf, readPdf, closePdf } from '../pdffile.js';
 import { parseTeam, weaponGroups, matchWeaponGroups, displayWeaponName, splitRules, FORMAT, LANGS } from '../pdfteam.js';
 
 const MAX_SIDE = 1200;   // lato lungo massimo dei ritagli
@@ -13,37 +14,10 @@ const THUMB_SIDE = 96;
 const DPI = 300;
 
 let pending = null;      // { gameId, factionId, fileName, doc, pages, title, lang, team }
-let pdfjsPromise = null;
 
 export function cleanup() {
-  if (pending && pending.doc) { try { pending.doc.destroy(); } catch (_) { /* gia' chiuso */ } }
+  if (pending && pending.doc) closePdf(pending.doc);
   pending = null;
-}
-
-function loadPdfjs() {
-  if (!pdfjsPromise) {
-    pdfjsPromise = import('../../vendor/pdfjs/pdf.min.mjs').then((m) => {
-      m.GlobalWorkerOptions.workerSrc = new URL('../../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
-      return m;
-    });
-    pdfjsPromise.catch(() => { pdfjsPromise = null; });
-  }
-  return pdfjsPromise;
-}
-
-function pickPdf() {
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'application/pdf,.pdf';
-    input.hidden = true;
-    let done = false;
-    const finish = (f) => { if (done) return; done = true; input.remove(); resolve(f); };
-    input.addEventListener('change', () => finish(input.files && input.files[0] ? input.files[0] : null));
-    input.addEventListener('cancel', () => finish(null));
-    document.body.appendChild(input);
-    input.click();
-  });
 }
 
 // ---------- ingresso (chiamato da Libreria dentro il tocco: il selettore va aperto subito) ----------
@@ -53,9 +27,7 @@ export async function startPdfImport({ gameId, factionId = null }) {
   if (!file) return;
   try {
     toast('Leggo il PDF…');
-    const pdfjs = await loadPdfjs();
-    const doc = await openPdf(pdfjs, await file.arrayBuffer());
-    const { pages, title } = await extractPages(pdfjs, doc);
+    const { doc, pages, title } = await readPdf(file);
     cleanup();
     pending = { gameId, factionId, fileName: file.name, doc, pages, title, lang: 'en', team: null };
     reparse();

@@ -109,6 +109,40 @@ with sync_playwright() as pw:
     page.locator('.sheet [data-ok]').click()
     closed()
 
+    print('1b) lista da PDF')
+    maker = ctx.new_page()
+    def pdf(html):
+        maker.set_content(html)
+        return {'name': 'lista.pdf', 'mimeType': 'application/pdf', 'buffer': maker.pdf(format='A4')}
+    mpdf = js(page, "async (m, id) => { const g = (await m.getMatch(id)).gameId; return m.createMatch({ gameId: g, name: 'Pdf', sides: [{ player: 'Manu' }, { player: 'Luca' }] }); }", m40)
+    go(mpdf)
+    check(page.locator('.lg-grid [data-act="roster-import"]').all_inner_texts() == ['Importa lista di Manu', 'Importa lista di Luca'], 'tasti delle liste in cima')
+    page.wait_for_timeout(300)
+    page.screenshot(path=f'{SHOTS}/06-dove.png')
+    page.locator('.lg-grid [data-act="roster-import"][data-side="0"]').click()
+    page.wait_for_selector('.sheet [data-pdf]')
+    page.wait_for_timeout(300)
+    page.screenshot(path=f'{SHOTS}/07-incolla.png')
+
+    def load(f):
+        with page.expect_file_chooser() as fc:
+            page.locator('.sheet [data-pdf]').click()
+        fc.value.set_files(f)
+    load(pdf('<svg width=200 height=200><rect width=200 height=200 fill=red /></svg>'))
+    page.wait_for_function("document.querySelector('.sheet [data-status]').textContent.includes('non c\\'è testo')")
+    load({'name': 'finto.pdf', 'mimeType': 'application/pdf', 'buffer': b'non sono un pdf'})
+    page.wait_for_function("document.querySelector('.sheet [data-status]').textContent.includes('Non riesco')")
+    check(page.locator('.sheet [data-pdf]').is_enabled(), 'PDF senza testo o rotto: lo dice e si riprova')
+    load(pdf('<body style="font-family:Georgia"><h1>La mia lista (300 points)</h1><h2>CHARACTERS</h2><h3>Capo Corazzato (100 points)</h3><ul><li>1x Pistolone</li><li>1x Ascia Grande</li></ul><h2>BATTLELINE</h2><h3>Truppa (200 points)</h3><ul><li>9x Soldato<ul><li>9x Mannaia</li><li>1x Lanciarazzi</li></ul></li></ul>'))
+    page.wait_for_selector('.sheet [data-units]')
+    page.locator('.sheet [data-ok]').click()
+    closed()
+    u = units(mpdf)
+    check([(x['name'], x['weapons']) for x in u] == [('Capo Corazzato', ['Pistolone', 'Ascia Grande']), ('Truppa', ['Mannaia', 'Lanciarazzi'])], f'lista letta dal PDF: {u}')
+    check(page.locator('.lg-grid [data-act="roster-import"]').all_inner_texts() == ['Importa lista di Luca'], 'in cima resta solo la lista che manca')
+    maker.close()
+    go(m40)
+
     print('2) al tavolo: unita\', azione, armi, appunto')
     page.locator('[data-act="start"][data-side="0"]').click()
     page.wait_for_selector('[data-quick-panel]')
