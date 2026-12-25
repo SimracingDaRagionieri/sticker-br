@@ -6,6 +6,7 @@
 
 import * as D from './db.js';
 import * as LS from './logsticker.js';
+import { photoFilename } from './export.js';
 import { renderSticker, stackStickers } from './render.js';
 import { cardConfig } from './report.js';
 import { actionText, isPngAction, actionAccent } from './stickerinput.js';
@@ -127,7 +128,7 @@ export async function renderPack(match, files, { onProgress, shouldStop } = {}) 
       else if (f.kind === 'card') blob = await renderSticker({}, cardConfig(f.card, match, structuredClone((tpl.result && tpl.result.config) || {})));
       else blob = await renderLogItem(f.item, await resolveSource(f.item), tpl[f.item.templateKind], { nameTpl: tpl.activation, colors: LS.teamNameColors(match, f.item) });
       if (!blob) throw new Error('File mancante');
-      out.items.push({ blob, name: f.name });
+      out.items.push({ blob, name: f.kind === 'photo' ? photoFilename(f.name, blob) : f.name });
     } catch (err) { console.error('Pacchetto: file non creato', f.name, err); out.failed++; }
     if (onProgress) onProgress(i + 1, files.length);
   }

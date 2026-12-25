@@ -5,6 +5,7 @@ Specifica e piano di sviluppo (documento del 22/11/2026). I prompt dei singoli p
 ## Stato di avanzamento (aggiornato al 24/12/2026)
 
 - 24/12/2026, CACHE_VERSION 'v30' (risposta di Manu: Kill Team va lasciato com'era): "Foto e animazione…" (Passo 19) parte SPENTO per Kill Team, anche su chi aveva gia' la v29. Si riaccende dal menu ⋮ della partita (`settings.photosOn` = elenco di gameId). Foto e testi gia' salvati restano nel database e ricompaiono riaccendendo. Restano toccabili le "Ultime voci". 40k e The Old World non cambiano.
+- 25/12/2026, CACHE_VERSION 'v33' (richiesta di Vando: fotocamera normale, perche' altrimenti si perde qualita'): le foto restano gli ORIGINALI, byte per byte, in tutti i percorsi ("Foto della partita…", "Scatta", "Foto e animazione…") ed escono cosi' da pacchetto, salvataggio e condivisione; prima erano ridotte a 1920 px. Solo la miniatura e' ridotta. Le foto aggiunte prima della v33 restano ridotte: vanno tolte e riaggiunte. Il backup cresce di circa 3-5 MB a foto (provato in Chrome su PC con 60 foto da 5 MB, 300 MB: salva e si rilegge; sul telefono da verificare).
 - PASSO 22 (Pacchetto per il video, scaletta e testo per l'IA, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v32'. Dettaglio nella sezione "Passo 22" in fondo.
 - PASSO 21, prima parte (Tavolo a 3 tocchi e foto della galleria abbinate con l'ora dello scatto, per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v31'. Dettaglio nella sezione "Passo 21" in fondo. Prove in `tests/moments-test.mjs` e `tests/ui-scatta-test.py`.
 - PASSO 20 ("Scatta": foto e appunto insieme per 40k e The Old World) REALIZZATO, DA PROVARE SUL TELEFONO. CACHE_VERSION 'v29'. Dettaglio nella sezione "Passo 20" in fondo. Test nuovi: `node tests/moments-test.mjs`, `python3 tests/ui-scatta-test.py`.
@@ -610,7 +611,7 @@ Idea di Vando (24/12/2026): una partita guidata in cui, per ogni azione, Manu fa
 - Higgsfield (v27, 24/12/2026: Manu anima soprattutto con quello, altre app secondo il caso): secondo il suo centro assistenza non ha app per telefono, si usa il sito, quindi non compare nel menu Condividi e il sito non puo' ricevere le foto da qui. Percorso: "Salva foto e copia testo" (due download + appunti) > "Apri Higgsfield" (scheda a parte) > caricare Prima come Start frame e Dopo come End frame (li hanno Kling 3.0, 4.0 e 4.5 Preview; Kling 4.0 Flash solo quello iniziale) > incollare il testo.
 - "Condividi…" (per le app, es. Gemini) = `navigator.share({ files: [prima, dopo], text })`; il testo si copia anche negli appunti, perche' l'app che riceve puo' ignorarlo. Il sito non puo' scegliere l'app di destinazione. `shareBlobs` ha il parametro facoltativo `{ text }`; le altre condivisioni non cambiano. I file si chiamano `BR_<partita>_<nnn>_1-prima.jpg` e `..._2-dopo.jpg`.
 - `js/animprompt.js` (PURO): `actionKind` (move, charge, fallback, shoot, fight, other, dal nome), `hitsOfAction` (attacchi, danni e incapacitato collegati via `data.source`), `buildPrompt`. Con due foto chiede primo e ultimo fotogramma; con una sola, inizio o fine. Chiede di non aggiungere scritte: i danni stanno nello sticker "Risultato".
-- Dati: `matchEvents.photos = { before, after }` (id in `images`, kind 'photo', JPEG max 1920 px + thumb) e `matchEvents.animText` (solo se diverso dal testo automatico). Nessuna tabella nuova: schema 4, backup e ripristino le comprendono. Eliminare o annullare la voce, o eliminare la partita, elimina le foto.
+- Dati: `matchEvents.photos = { before, after }` (id in `images`, kind 'photo', file originale + thumb (fino alla v32 JPEG max 1920 px)) e `matchEvents.animText` (solo se diverso dal testo automatico). Nessuna tabella nuova: schema 4, backup e ripristino le comprendono. Eliminare o annullare la voce, o eliminare la partita, elimina le foto.
 - Dalla v30 per Kill Team e' spento in partenza (`photosOffByDefault`, dal nome del gioco) e si riaccende dallo stesso menu.
 - Tornare indietro (richiesta di Vando, 24/12/2026): menu ⋮ della partita > "Disattiva foto e animazione per <gioco>" (`settings.photosOff` = elenco di gameId; vale per tutte le partite di quel gioco). Il Log torna come prima; foto, testi e partite non si cancellano e si riattiva dallo stesso punto.
 - Da verificare sul telefono (non verificabile nel container): se Gemini riceve due immagini insieme dal menu Condividi, se riceve il testo, se rispetta inizio e fine. Dalla documentazione (24/12/2026): Chrome Android mette file e testo nello stesso intent; l'app Gemini accetta fino a 5 immagini per un video, ma la guida non parla di primo e ultimo fotogramma; Google Flow li ha come funzione propria sul web ("Frames"), non confermata nell'app Android.
@@ -635,7 +636,7 @@ Richiesta di Vando (24/12/2026): in 40k e The Old World Manu fatica a fare le fo
 - Sticker: bersaglio + esito = "Risultato" ("-5 modelli", "-2 ferite", "DISTRUTTA"); solo chi agisce = "Azione" col nome della fase; altrimenti nessuno.
 - Tornare indietro: menu ⋮ della partita > "Usa il Tavolo classico (senza «Scatta»)" (`settings.momentsOff`, per gioco).
 - Scelte in attesa di Manu: fotocamera dell'app o normale, modelli persi o ferite. Per ora ci sono entrambe.
-- Limiti: la foto scattata dall'app puo' non comparire nella galleria (si salva da "Foto da animare…"), max 1920 px; se Android chiude Chrome mentre la fotocamera e' aperta lo scatto si perde (in quel caso fotocamera normale + "Dalla galleria"); non si segna quanti modelli restano.
+- Limiti: la foto scattata dall'app puo' non comparire nella galleria (si salva da "Foto da animare…"); se Android chiude Chrome mentre la fotocamera e' aperta lo scatto si perde (in quel caso fotocamera normale + "Dalla galleria"); non si segna quanti modelli restano.
 
 VERIFICA SUL TELEFONO (Passo 20):
 1. Log > partita di 40k o Old World > chi gioca per primo > fase > "Scatta": si apre la fotocamera? La foto torna nell'app?
@@ -653,7 +654,7 @@ Richiesta di Vando (24/12/2026): Manu fa le foto FUORI dall'app; al tavolo si se
 - "Foto della partita…" (Tavolo e Momenti), `js/photomatch.js` (puro): ora dello scatto da EXIF DateTimeOriginal del file ORIGINALE (`preparePhoto` la perde), poi dal nome del file, poi dalla data del file se non e' di adesso. Foto entro 5 minuti da un momento = in quel momento (dopo la registrazione la distanza pesa 1,5; con cambio turno in mezzo 2); altrimenti momento nuovo "da completare" nel turno e nella fase di quell'ora; senza ora o a piu' di un'ora dalla partita = "Senza posto" (a mano, anche tutte insieme in un turno).
 - Schermata "Foto (n)": in memoria finche' non si preme "Va bene così"; tocco su una foto = spostarla o non usarla. `images.srcKey` evita i doppioni se si riscelgono le stesse foto.
 - Un momento puo' avere piu' di due foto: `photos = { before, after, x1, x2... }`; l'animazione usa le prime due.
-- Limiti: l'ora dello scatto va verificata sul telefono di Manu; le foto passate da WhatsApp non ce l'hanno; se si lascia la schermata prima di "Va bene così" l'abbinamento si rifa'; foto salvate nell'app a max 1920 px; partite in ricostruzione senza ore = foto a mano.
+- Limiti: l'ora dello scatto va verificata sul telefono di Manu; le foto passate da WhatsApp non ce l'hanno; se si lascia la schermata prima di "Va bene così" l'abbinamento si rifa'; partite in ricostruzione senza ore = foto a mano.
 
 VERIFICA SUL TELEFONO (Passo 21):
 1. Tre momenti con i 3 tocchi e una foto per ognuno con la fotocamera normale.
@@ -667,7 +668,7 @@ Seconda parte della proposta approvata da Vando il 24/12/2026. Momenti > "Per il
 - "Pacchetto per il video…": foto, sticker, cartelli di fine round e scaletta (.txt), a scelta con le spunte. Un numero solo per tutti (`BR_<partita>_<nnn>_R<round>_...`), nell'ordine della partita e indipendente dalle spunte. Si salvano uno alla volta, in ordine, nella cartella scelta o in Download.
 - Cartelli: "Fine round N" ("Risultato finale" sull'ultimo se la partita e' terminata), punti totali e perdite di quel round, coi colori dei team e lo stile del template "Risultato".
 - "Copia scaletta": un blocco per turno, coi numeri delle foto. "Copia per l'IA": istruzioni (solo i fatti segnati, niente invenzioni) + scaletta; nessuna chiamata a servizi esterni.
-- Limiti: foto a max 1920 px; Chrome puo' chiedere il permesso per i download multipli; InShot e Higgsfield restano a mano; rigenerare il pacchetto dopo una modifica puo' cambiare i numeri.
+- Limiti: Chrome puo' chiedere il permesso per i download multipli; InShot e Higgsfield restano a mano; rigenerare il pacchetto dopo una modifica puo' cambiare i numeri.
 
 VERIFICA SUL TELEFONO (Passo 22):
 1. Momenti > "Pacchetto per il video…" > "Salva tutto": arrivano tutti i file? In InShot si vedono in ordine?

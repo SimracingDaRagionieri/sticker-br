@@ -6,10 +6,9 @@ import * as D from './db.js';
 import * as AP from './animprompt.js';
 import { pickImage } from './crop.js';
 import { esc, openSheet, closeSheet } from './ui.js';
-import { shareBlobs, saveBlob, logStickerFilename } from './export.js';
+import { shareBlobs, saveBlob, logStickerFilename, photoFilename } from './export.js';
 import { toast } from './app.js';
 
-const MAX_PHOTO = 1920; // lato lungo massimo: basta per un video e non riempie il backup
 const THUMB = 320;
 const ANIM_SITE = { name: 'Higgsfield', url: 'https://higgsfield.ai/' }; // quello che usa Manu
 
@@ -25,12 +24,13 @@ function scaled(bmp, side) {
 }
 const jpeg = (c, q) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('foto non salvabile'))), 'image/jpeg', q));
 
+// La foto resta l'originale, byte per byte (qualita' piena, chiesta il 25/12/2026); si crea solo la miniatura per gli elenchi.
 export async function preparePhoto(file) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (err) { console.error(err); throw new Error('foto non leggibile'); }
   try {
-    const c = scaled(bmp, MAX_PHOTO);
-    return { blob: await jpeg(c, 0.9), width: c.width, height: c.height, thumb: await jpeg(scaled(bmp, THUMB), 0.8) };
+    // copia dei byte: il file scelto dalla galleria puo' non essere piu' leggibile quando si salva
+    return { blob: new Blob([await file.arrayBuffer()], { type: file.type || 'image/jpeg' }), width: bmp.width, height: bmp.height, thumb: await jpeg(scaled(bmp, THUMB), 0.8) };
   } finally { bmp.close(); }
 }
 
@@ -100,7 +100,7 @@ export async function photoSheet({ match, events, units, eventId, title }) {
     const copyText = async () => {
       try { await navigator.clipboard.writeText(area.value.trim()); return true; } catch (err) { console.warn('Testo non copiato', err); return false; }
     };
-    const files = () => AP.PHOTO_SLOTS.map((s, i) => [photos[s], logStickerFilename(match.name, seq, [`${i + 1}-${AP.SLOT_LABELS[s].toLowerCase()}`]).replace(/\.png$/, '.jpg')])
+    const files = () => AP.PHOTO_SLOTS.map((s, i) => [photos[s], photoFilename(logStickerFilename(match.name, seq, [`${i + 1}-${AP.SLOT_LABELS[s].toLowerCase()}`]), photos[s] && photos[s].blob)])
       .filter(([p]) => p);
 
     area.addEventListener('change', () => keepText().catch((err) => { console.error(err); toast('Testo non salvato'); }));

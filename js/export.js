@@ -25,6 +25,9 @@ export function logStickerFilename(matchName, seq, parts) {
   return ['BR', slug(matchName) || 'partita', n, ...body].join('_') + '.png';
 }
 
+// Le foto sono i file originali: l'estensione segue il tipo vero (senza tipo: jpg).
+export const photoFilename = (name, blob) => name.replace(/\.\w+$/, '') + ({ 'image/png': '.png', 'image/webp': '.webp', 'image/avif': '.avif' }[blob && blob.type] || '.jpg');
+
 // Dimensione leggibile: 1,5 MB (virgola italiana).
 export function fmtBytes(n) {
   if (n == null || n === '') return '—';
