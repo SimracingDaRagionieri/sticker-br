@@ -7,14 +7,16 @@
 // parseList(testo, { tow }) -> { title, faction, units: [{ name, note, items: [{ name, on }] }] }
 
 const PTS = /[[(]?\s*(?:\d+\s*PL\s*,\s*)?\+?(\d[\d.,]*)\s*(?:points?|pts?\.?|punti|pt\.?)(?![\p{L}\d])\s*(?:each)?\s*[\])]?/iu;
+const LEAD_PTS = /^(\d[\d.,]*)\s+[-–—]\s+(?=\S)/u; // "280 - 34 Guerrieri, ..." (Battle Builder): punti davanti, senza "pts"
+const headPts = (s) => LEAD_PTS.exec(s) || PTS.exec(s);
 const BULLET = /^(?:[•◦‣▪●○∙·*>+]|[-–—](?!\d)|\.(?=\s))\s*/u;
 const COUNT = /^(\d+)\s*[x×]?\s+(?=\S)/iu;
 const COUNT_X = /^\d+\s*[x×]\s+(?=\S)/iu;
 const SECTION = /^(?:characters?|epic heroes|lords?|heroes|battleline|core|special|rare|mercenar(?:y|ies)|all(?:y|ies|ied)|dedicated transports?|fortifications?|other datasheets|attached units?|named characters|personaggi|truppe|speciali|rari|rare|alleati|mercenari|unit[àa])(?:\s+(?:units?|choices|datasheets|unit[àa]))?(?:\s+\d+)?\s*:?$/iu;
 const NOT_UNIT = /^(?:strike force|incursion|onslaught|combat patrol|total[ei]?|army|points?|pts|punti|exported|created|detachment|battle size)(?![\p{L}])/iu;
-const SKIP = /^(?:attached as\b|warlord$|exported with|created with|https?:|\[https?:)/iu;
-const NOT_WEAPON = /shield|armou?r|barding|standard|banner|musician|general$|champion|wizard|level \d|scud[oi]|armatura|stendardo|musicista|campione|generale$/iu;
-const WEAPON = /weapon|sword|blade|(?:^|[\s-])axes?|bows?(?:$|[\s,)])|longbow|crossbow|shortbow|warbow|spears?|lances?(?:$|\s)|halberd|flail|pistol|guns?(?:$|\s)|handgun|cannon|mortar|slings?(?:$|\s)|javelin|stake|kni(?:fe|ves)|dagger|clubs?(?:$|\s)|hammer|mace|whip|claw|fangs?|tusks?|horns?(?:$|\s)|hoo(?:f|ves)|talons?|jaws|tail|thrower|launcher|launcha|catapult|trebuchet|rifle|musket|arquebus|blunderbuss|breath|choppa|klaw|shoota|blasta|pikes?(?:$|\s)|morning star|scythe|sabre|rapier|cleaver|bombs?|grenade|blowpipe|\barm[ai](?:$|\s)|spad[ae]|spadone|lanci?a(?:$|\s)|asci?a|asce|arc[oh]i?(?:$|\s)|archi|balestra|alabard|pistol[ae]|fucil|cannone|mazza|martello|frusta|giavellott|picc[ah]/iu;
+const SKIP = /^(?:attached as\b|warlord$|(?:exported|created|built) with|player\s*:|https?:|\[https?:)/iu;
+const NOT_WEAPON = /shield|armou?r|barding|standard|banner|musician|true-horn|general$|champion|wizard|level \d|scud[oi]|armatura|stendardo|musicista|campione|generale$/iu;
+const WEAPON = /weapon|sword|scimitar|blade|(?:^|[\s-])axes?|bows?(?:$|[\s,)])|longbow|crossbow|shortbow|warbow|spears?|lances?(?:$|\s)|halberd|flail|pistol|guns?(?:$|\s)|handgun|cannon|mortar|slings?(?:$|\s)|javelin|stake|kni(?:fe|ves)|dagger|clubs?(?:$|\s)|hammer|mace|whip|claw|fangs?|tusks?|horns?(?:$|\s)|hoo(?:f|ves)|talons?|jaws|tail|thrower|launcher|launcha|catapult|trebuchet|rifle|musket|arquebus|blunderbuss|breath|choppa|klaw|shoota|blasta|pikes?(?:$|\s)|morning star|scythe|sabre|rapier|cleaver|bombs?|grenade|blowpipe|\barm[ai](?:$|\s)|spad[ae]|spadone|lanci?a(?:$|\s)|asci?a|asce|arc[oh]i?(?:$|\s)|archi|balestra|alabard|pistol[ae]|fucil|cannone|mazza|martello|frusta|giavellott|picc[ah]/iu;
 
 const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 const points = (m) => Number(m[1].replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.')) || 0;
@@ -30,7 +32,7 @@ function splitTop(s) {
   }
   return out.map((x) => x.trim()).filter(Boolean);
 }
-const cleanItem = (s) => s.replace(PTS, ' ').replace(COUNT, '').replace(/^with\s+/i, '').replace(/\s+/g, ' ').replace(/^[\s:,–-]+|[\s:,.–-]+$/gu, '');
+const cleanItem = (s) => s.replace(PTS, ' ').replace(/\((?:replaces|sostituisce)\b[^)]*\)?/iu, ' ').replace(COUNT, '').replace(/^with\s+/i, '').replace(/\s+/g, ' ').replace(/^[\s:,–-]+|[\s:,.–-]+$/gu, '');
 const cleanName = (s) => s.replace(/^char\d+\s*:\s*/i, '').replace(/^[\s:,–-]+/u, '').replace(COUNT, '').replace(/\s+/g, ' ').replace(/^[\s:,–-]+|[\s:,–-]+$/gu, '').trim();
 
 function readLines(text) {
@@ -48,7 +50,7 @@ function readLines(text) {
 export function parseList(text, { tow = false } = {}) {
   const lines = readLines(text);
   const isSection = (l) => l.deco || SECTION.test(l.s.replace(PTS, '').trim());
-  const cand = lines.filter((l) => !isSection(l) && PTS.test(l.s) && !NOT_UNIT.test(l.s) && !SKIP.test(l.s));
+  const cand = lines.filter((l) => !isSection(l) && headPts(l.s) && !NOT_UNIT.test(l.s) && !SKIP.test(l.s));
   let heads = cand.filter((l) => !l.bullet);
   if (!heads.length) heads = cand;
   // Rientro piu' comune: una riga coi punti piu' a destra e' un'opzione, non un'unita' (la prima riga incollata puo' averlo perso)
@@ -75,7 +77,7 @@ export function parseList(text, { tow = false } = {}) {
       continue;
     }
     if (isHead.has(l)) {
-      const m = PTS.exec(l.s);
+      const m = headPts(l.s);
       let name = l.s, rest = '';
       if (m) {
         name = l.s.slice(0, m.index);
@@ -90,7 +92,8 @@ export function parseList(text, { tow = false } = {}) {
       const paren = /^(.*\S)\s*[([]([^)\]]*)[)\]]?$/.exec(name); // "Orc Mob (hand weapons, shields)"
       if (paren && (paren[2].includes(',') || WEAPON.test(paren[2]))) { name = paren[1]; parts.push(...splitTop(paren[2])); }
       if (!name) { u = null; continue; }
-      u = { name, group: inGroup, pts: m ? points(m) : 0, sectioned, line: l, body: [], extra: [...parts, ...splitTop(rest.replace(/^[\s:,–-]+/u, ''))] };
+      const n = /^(\d+)\s*[x×]?\s+\S/iu.exec(m && !l.s.slice(0, m.index).trim() ? l.s.slice(m[0].length).replace(/^[\s:,–-]+/u, '') : l.s);
+      u = { name, count: n ? Number(n[1]) : 0, group: inGroup, pts: m ? points(m) : 0, sectioned, line: l, body: [], extra: [...parts, ...splitTop(rest.replace(/^[\s:,–-]+/u, ''))] };
       units.push(u);
     } else if (u && !SKIP.test(l.s)) {
       if (l.bullet || l.col > u.line.col || COUNT_X.test(l.s) || WEAPON.test(l.s)) u.body.push(l);
@@ -108,7 +111,10 @@ export function parseList(text, { tow = false } = {}) {
   }
   const w = lines.find((l) => /^warhammer:? the old world\s*,/i.test(l.s));
   if (w) faction = splitTop(w.s)[1] || '';
-  else if (tow) faction = '';
+  else if (tow) { // "Nome lista - Fazione - Grand Army (2000/2000)"
+    const h = lines.map((l) => /^.+? - (.+?) - .*\(\d+\s*\/\s*\d+[^)]*\)$/.exec(l.s)).find(Boolean);
+    faction = h ? h[1] : '';
+  }
 
   // Senza rientri (testo passato da una chat) i modelli si riconoscono dal pallino seguito da un altro pallino
   const flat = new Set(units.flatMap((x) => x.body.map((l) => l.col0))).size < 2;
@@ -136,7 +142,7 @@ export function parseList(text, { tow = false } = {}) {
         else splitTop(l.s.slice(colon + 1)).forEach((s) => put(s, false, !tow)); // "Enhancement: ..."
       } else putAll(splitTop(l.s));
     });
-    return { name: x.name, group: x.group, items: [...items.values()].filter((it) => norm(it.name) !== norm(x.name)) };
+    return { name: x.name, count: x.count, group: x.group, items: [...items.values()].filter((it) => norm(it.name) !== norm(x.name)) };
   });
 
   // Nomi uguali: numero su tutti ("Gretchin 1", "Gretchin 2"); unita' aggregate: con chi stanno
@@ -146,7 +152,10 @@ export function parseList(text, { tow = false } = {}) {
     const k = norm(x.name);
     seen.set(k, (seen.get(k) || 0) + 1);
     const mates = x.group ? out.filter((y) => y !== x && y.group === x.group).map((y) => y.name) : [];
-    return { name: total.get(k) > 1 ? `${x.name} ${seen.get(k)}` : x.name, note: mates.length ? `con ${mates.join(', ')}` : '', items: x.items };
+    // stesso nome ma numero di modelli diverso: aiuta a riconoscerle al tavolo
+    const twins = out.filter((y) => norm(y.name) === k);
+    const size = x.count && twins.some((y) => y.count !== x.count) ? `${x.count} modelli` : '';
+    return { name: total.get(k) > 1 ? `${x.name} ${seen.get(k)}` : x.name, note: [size, mates.length ? `con ${mates.join(', ')}` : ''].filter(Boolean).join(', '), items: x.items };
   }) };
 }
 

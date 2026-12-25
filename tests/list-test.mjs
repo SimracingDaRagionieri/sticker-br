@@ -30,6 +30,18 @@ same(parseList('++ Army Roster ++ [300pts]\n+ Characters [200pts] +\nCapo Finto 
   ['Capo Finto: -General, Hand Weapon, Lance', 'Cavalieri Finti: Hand weapon, Lances, -Shield'], 'The Old World: armi dopo i due punti');
 same(parseList('Capo Finto, great weapon, heavy armour (120 pts)\n160 pts - 20 Guerrieri Finti, hand weapons, shields\nArcieri Finti (hand weapon, longbow) 110pts\nTotal: 390 pts', { tow: true }),
   ['Capo Finto: great weapon, -heavy armour', 'Guerrieri Finti: hand weapons, -shields', 'Arcieri Finti: hand weapon, longbow'], 'The Old World: una riga per unita\', punti in fondo o davanti');
+const bb = parseList(`Player: Prova
+Orde Finte 1000 - Orde Finte - Grand Army (1000/1000)
+
+345 - Capo Finto, Great Weapon, Heavy Armour, Shield, Scimitar of Prova
+125 - Sciamano Finto, Level 2 Wizard, On foot, Lore of Prova
+280 - 34 Guerrieri Finti, Hand weapons, Full Command, Great Weapon (replaces hand weapon or shield)
+63 - 8 Guerrieri Finti, Hand weapons, True-horn
+187 - Bestia Finta
+
+Built with Battle Builder · <https://esempio.invalid/builder>`, { tow: true });
+check(bb.faction === 'Orde Finte', 'Battle Builder: fazione');
+same(bb, ['Capo Finto: Great Weapon, -Heavy Armour, -Shield, Scimitar of Prova', 'Sciamano Finto: -Level 2 Wizard, -On foot, -Lore of Prova', 'Guerrieri Finti 1 {34 modelli}: Hand weapons, -Full Command, Great Weapon', 'Guerrieri Finti 2 {8 modelli}: Hand weapons, -True-horn', 'Bestia Finta: '], 'Battle Builder: punti davanti senza "pts"');
 same(parseList('Capo Finto\n- great weapon\nArcieri Finti\n- longbow', { tow: true }), ['Capo Finto: great weapon', 'Arcieri Finti: longbow'], 'senza punti');
 check(parseList('').units.length === 0 && parseList(null).units.length === 0, 'testo vuoto');
 check(JSON.stringify(parseManual('Eroe\n\nCavalleria: lancia, spada')) === '[{"name":"Eroe","weapons":[]},{"name":"Cavalleria","weapons":["lancia","spada"]}]', 'elenco a mano');
